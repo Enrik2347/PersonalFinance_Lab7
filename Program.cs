@@ -7,7 +7,6 @@ namespace PersonalFinance
     internal class Program
     {
         const int Capacity = 100;
-
         const double MonthlyIncome = 12000;
         const int DaysInMonth = 30;
 
@@ -15,27 +14,30 @@ namespace PersonalFinance
         const double MaxStep = 1000;
         const int MaxTableRows = 50;
 
-        static readonly string[] Categories =
-        {
-            "Продукти", "Транспорт", "Житло", "Розваги",
-            "Здоров'я", "Комуналка", "Одяг", "Інше"
-        };
-
-        static readonly string[] Months =
-        {
-            "Січ", "Лют", "Бер", "Кві", "Тра", "Чер",
-            "Лип", "Сер", "Вер", "Жов", "Лис", "Гру"
-        };
-
         static void Main()
         {
             ConfigureConsole();
+
+            double[] values = new double[Capacity];
+            int count = 0;
+
+            string[] categories =
+            {
+                "Продукти", "Транспорт", "Житло", "Розваги",
+                "Здоров'я", "Комуналка", "Одяг", "Інше"
+            };
+
+            string[] months =
+            {
+                "Січ", "Лют", "Бер", "Кві", "Тра", "Чер",
+                "Лип", "Сер", "Вер", "Жов", "Лис", "Гру"
+            };
 
             bool running = true;
 
             while (running)
             {
-                ShowMenu();
+                ShowMenu(count);
 
                 string choice = (Console.ReadLine() ?? string.Empty).Trim();
                 Console.WriteLine();
@@ -44,7 +46,24 @@ namespace PersonalFinance
                 {
                     case "1": ShowAbout(); Pause(); break;
                     case "2": ShowBalanceTable(); Pause(); break;
-                    case "3": ShowCategoryTable(); Pause(); break;
+                    case "3": ShowCategoryTable(categories, months); Pause(); break;
+                    case "4":
+                    {
+                        double amount = ReadDouble($"Сума, грн (0–{MaxExpense:F0}): ", 0, MaxExpense);
+                        AddValue(values, ref count, amount, values.Length);
+                        Pause();
+                        break;
+                    }
+                    case "5":
+                        if (count == 0)
+                            Console.WriteLine("Масив порожній, видаляти нічого.");
+                        else
+                            RemoveAt(values, ref count, ReadInt($"Номер запису, 1–{count}: ", 1, count));
+                        Pause();
+                        break;
+                    case "6": PrintValues(values, count); Pause(); break;
+                    case "7": ShowStatistics(values, count); Pause(); break;
+                    case "8": RunPassingDemo(); Pause(); break;
                     case "0": running = false; break;
                     default: RejectChoice(); break;
                 }
@@ -59,12 +78,18 @@ namespace PersonalFinance
             Console.OutputEncoding = Encoding.UTF8;
         }
 
-        static void ShowMenu()
+        static void ShowMenu(int count)
         {
             Console.WriteLine("=== Особисті фінанси ===");
+            Console.WriteLine($"Записів у масиві: {count}.");
             Console.WriteLine("1 — довідка про тему");
             Console.WriteLine("2 — баланс за місяць (табулювання)");
             Console.WriteLine("3 — витрати за категоріями та місяцями");
+            Console.WriteLine("4 — додати значення");
+            Console.WriteLine("5 — видалити за номером");
+            Console.WriteLine("6 — показати масив");
+            Console.WriteLine("7 — показати статистику");
+            Console.WriteLine("8 — дослідження передавання");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -143,13 +168,13 @@ namespace PersonalFinance
             return income - dailyExpense * days;
         }
 
-        static void ShowCategoryTable()
+        static void ShowCategoryTable(string[] categories, string[] months)
         {
             Console.WriteLine("--- Витрати за категоріями та місяцями ---");
-            Console.WriteLine($"Доступно категорій: {Categories.Length}, місяців: {Months.Length}.");
+            Console.WriteLine($"Доступно категорій: {categories.Length}, місяців: {months.Length}.");
 
-            int rows = ReadInt($"Скільки рядків (категорій), 1–{Categories.Length}: ", 1, Categories.Length);
-            int cols = ReadInt($"Скільки стовпців (місяців), 1–{Months.Length}: ", 1, Months.Length);
+            int rows = ReadInt($"Скільки рядків (категорій), 1–{categories.Length}: ", 1, categories.Length);
+            int cols = ReadInt($"Скільки стовпців (місяців), 1–{months.Length}: ", 1, months.Length);
 
             double[] columnTotals = new double[cols];
             double grandTotal = 0;
@@ -158,12 +183,12 @@ namespace PersonalFinance
 
             Console.Write($"{"Категорія",-14}");
             for (int col = 0; col < cols; col++)
-                Console.Write($"{Months[col],10}");
+                Console.Write($"{months[col],10}");
             Console.WriteLine($"{"Разом",12}");
 
             for (int row = 0; row < rows; row++)
             {
-                Console.Write($"{Categories[row],-14}");
+                Console.Write($"{categories[row],-14}");
                 double rowTotal = 0;
 
                 for (int col = 0; col < cols; col++)
@@ -192,6 +217,110 @@ namespace PersonalFinance
             double season = Math.Sin((col + 1) * Math.PI / 6) * 120;
             double variation = (row * 37 + col * 19) % 60;
             return 300 + row * 150 + season + variation;
+        }
+
+        static void AddValue(double[] values, ref int count, double newValue, int capacity)
+        {
+            if (count == capacity)
+            {
+                Console.WriteLine("Місця більше немає.");
+                return;
+            }
+
+            values[count] = newValue;
+            count++;
+            Console.WriteLine("Запис додано.");
+        }
+
+        static void RemoveAt(double[] values, ref int count, int index)
+        {
+            if (index < 1 || index > count)
+            {
+                Console.WriteLine("Помилка: неправильний номер запису. Нічого не видалено.");
+                return;
+            }
+
+            int position = index - 1;
+            for (int i = position; i < count - 1; i++)
+                values[i] = values[i + 1];
+
+            count--;
+            Console.WriteLine("Запис видалено.");
+        }
+
+        static void PrintValues(double[] values, int count)
+        {
+            Console.WriteLine("--- Поточні значення ---");
+            if (count == 0)
+            {
+                Console.WriteLine("Масив порожній.");
+                return;
+            }
+
+            Console.WriteLine($"{"№",4}{"Сума, грн",16}");
+            for (int i = 0; i < count; i++)
+                Console.WriteLine($"{i + 1,4}{values[i],16:F2}");
+        }
+
+        static void FindMax(double[] values, int count, out double max, out int index)
+        {
+            if (count <= 0)
+            {
+                max = 0;
+                index = -1;
+                return;
+            }
+
+            max = values[0];
+            index = 0;
+
+            for (int i = 1; i < count; i++)
+            {
+                if (values[i] > max)
+                {
+                    max = values[i];
+                    index = i;
+                }
+            }
+        }
+
+        static void ShowStatistics(double[] values, int count)
+        {
+            Console.WriteLine("--- Статистика ---");
+            FindMax(values, count, out double max, out int index);
+
+            if (index < 0)
+            {
+                Console.WriteLine("Масив порожній. Статистику не побудовано.");
+                return;
+            }
+
+            Console.WriteLine($"Найбільше значення: {max:F2} грн.");
+            Console.WriteLine($"Номер запису: {index + 1}.");
+        }
+
+        static void RunPassingDemo()
+        {
+            int number = 5;
+            double[] demo = { 50, 70, 90 };
+
+            Console.WriteLine("--- Передавання аргументів ---");
+            Console.WriteLine($"До виклику: number = {number}, demo[0] = {demo[0]:F2}");
+
+            ChangeNumber(number);
+            ChangeArrayElement(demo);
+
+            Console.WriteLine($"Після виклику: number = {number}, demo[0] = {demo[0]:F2}");
+        }
+
+        static void ChangeNumber(int number)
+        {
+            number = 999;
+        }
+
+        static void ChangeArrayElement(double[] values)
+        {
+            values[0] = 999;
         }
 
         static double ReadDouble(string prompt, double min, double max)
