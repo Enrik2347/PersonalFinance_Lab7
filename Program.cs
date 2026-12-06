@@ -7,9 +7,9 @@ namespace PersonalFinance
     internal class Program
     {
         const int Capacity = 100;
+
         const double MonthlyIncome = 12000;
         const int DaysInMonth = 30;
-
         const double MaxExpense = 100000;
         const double MaxStep = 1000;
         const int MaxTableRows = 50;
@@ -18,8 +18,16 @@ namespace PersonalFinance
         {
             ConfigureConsole();
 
-            double[] values = new double[Capacity];
+            int[] ids = new int[Capacity];
+            DateTime[] dates = new DateTime[Capacity];
+            int[] categoryIds = new int[Capacity];
+            string[] descriptions = new string[Capacity];
+            double[] amounts = new double[Capacity];
+            string[] types = new string[Capacity];
+            string[] accounts = new string[Capacity];
+
             int count = 0;
+            int nextId = 1;
 
             string[] categories =
             {
@@ -44,28 +52,45 @@ namespace PersonalFinance
 
                 switch (choice)
                 {
-                    case "1": ShowAbout(); Pause(); break;
-                    case "2": ShowBalanceTable(); Pause(); break;
-                    case "3": ShowCategoryTable(categories, months); Pause(); break;
+                    case "1":
+                        PrintOperations(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, categories);
+                        Pause();
+                        break;
+                    case "2":
+                        AddOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts,
+                            ref count, ref nextId, Capacity, categories);
+                        Pause();
+                        break;
+                    case "3":
+                        SeedDemoData(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId);
+                        Pause();
+                        break;
                     case "4":
-                    {
-                        double amount = ReadDouble($"Сума, грн (0–{MaxExpense:F0}): ", 0, MaxExpense);
-                        AddValue(values, ref count, amount, values.Length);
-                        Pause();
-                        break;
-                    }
-                    case "5":
                         if (count == 0)
-                            Console.WriteLine("Масив порожній, видаляти нічого.");
+                            Console.WriteLine("Сховище порожнє, видаляти нічого.");
                         else
-                            RemoveAt(values, ref count, ReadInt($"Номер запису, 1–{count}: ", 1, count));
+                            RemoveOperationById(ids, dates, categoryIds, descriptions, amounts, types, accounts,
+                                ref count, ReadInt("Код операції для видалення: ", 1, 1000000));
                         Pause();
                         break;
-                    case "6": PrintValues(values, count); Pause(); break;
-                    case "7": ShowStatistics(values, count); Pause(); break;
-                    case "8": RunPassingDemo(); Pause(); break;
-                    case "0": running = false; break;
-                    default: RejectChoice(); break;
+                    case "5":
+                        ShowBalanceTable();
+                        Pause();
+                        break;
+                    case "6":
+                        ShowCategoryTable(categories, months);
+                        Pause();
+                        break;
+                    case "7":
+                        ShowAbout();
+                        Pause();
+                        break;
+                    case "0":
+                        running = false;
+                        break;
+                    default:
+                        RejectChoice();
+                        break;
                 }
             }
 
@@ -81,15 +106,14 @@ namespace PersonalFinance
         static void ShowMenu(int count)
         {
             Console.WriteLine("=== Особисті фінанси ===");
-            Console.WriteLine($"Записів у масиві: {count}.");
-            Console.WriteLine("1 — довідка про тему");
-            Console.WriteLine("2 — баланс за місяць (табулювання)");
-            Console.WriteLine("3 — витрати за категоріями та місяцями");
-            Console.WriteLine("4 — додати значення");
-            Console.WriteLine("5 — видалити за номером");
-            Console.WriteLine("6 — показати масив");
-            Console.WriteLine("7 — показати статистику");
-            Console.WriteLine("8 — дослідження передавання");
+            Console.WriteLine($"Записів у сховищі: {count}.");
+            Console.WriteLine("1 — показати всі записи");
+            Console.WriteLine("2 — додати запис");
+            Console.WriteLine("3 — заповнити демонстраційними даними");
+            Console.WriteLine("4 — видалити запис за номером");
+            Console.WriteLine("5 — баланс за місяць (табулювання)");
+            Console.WriteLine("6 — витрати за категоріями та місяцями");
+            Console.WriteLine("7 — довідка про тему");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -128,8 +152,250 @@ namespace PersonalFinance
             Console.WriteLine("  string   рахунок");
             Console.WriteLine();
             Console.WriteLine("Довідник «Категорія»: int код, string назва, bool чи активна.");
-            Console.WriteLine("Підсумкова величина: баланс за місяць і витрати за категоріями.");
+            Console.WriteLine("Підсумкова величина: баланс (доходи мінус витрати) та витрати за категоріями.");
             Console.WriteLine($"Місткість сховища: {Capacity} записів.");
+        }
+
+        static void AddOperation(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts,
+            ref int count, ref int nextId, int capacity, string[] categories)
+        {
+            if (count == capacity)
+            {
+                Console.WriteLine("Сховище заповнене, новий запис додати не можна.");
+                return;
+            }
+
+            Console.WriteLine("--- Додавання запису ---");
+            DateTime date = ReadDate("Дата операції (дд.мм.рррр): ");
+            ShowCategoryList(categories);
+            int categoryId = ReadInt($"Код категорії (1–{categories.Length}): ", 1, categories.Length);
+            string description = ReadText("Опис операції: ");
+            double amount = ReadDouble("Сума, грн (0,01–100000): ", 0.01, MaxExpense);
+            string type = ReadOperationType();
+            string account = ReadText("Рахунок: ");
+
+            ids[count] = nextId;
+            dates[count] = date;
+            categoryIds[count] = categoryId;
+            descriptions[count] = description;
+            amounts[count] = amount;
+            types[count] = type;
+            accounts[count] = account;
+
+            count++;
+            nextId++;
+
+            Console.WriteLine($"Додано запис №{ids[count - 1]}.");
+        }
+
+        static void PrintOperations(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, int count, string[] categories)
+        {
+            Console.WriteLine("--- Усі записи ---");
+
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає.");
+                return;
+            }
+
+            Console.WriteLine($"{"№",4} {"Дата",-12} {"Категорія",-12} {"Опис",-22} {"Сума, грн",12} {"Тип",-9} {"Рахунок",-12}");
+            Console.WriteLine(new string('-', 89));
+
+            for (int i = 0; i < count; i++)
+            {
+                string categoryName = GetCategoryName(categories, categoryIds[i]);
+                string description = TrimToLength(descriptions[i], 22);
+                string account = TrimToLength(accounts[i], 12);
+
+                Console.WriteLine($"{ids[i],4} {dates[i],-12:dd.MM.yyyy} {categoryName,-12} {description,-22} {amounts[i],12:F2} {types[i],-9} {account,-12}");
+            }
+
+            Console.WriteLine(new string('-', 89));
+            Console.WriteLine($"Записів: {count}.");
+
+            double balance = CalculateBalance(amounts, types, count);
+            Console.WriteLine($"Підсумковий баланс: {balance:F2} грн.");
+        }
+
+        static double CalculateBalance(double[] amounts, string[] types, int count)
+        {
+            double balance = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (types[i] == "дохід")
+                    balance += amounts[i];
+                else
+                    balance -= amounts[i];
+            }
+
+            return balance;
+        }
+
+        static void SeedDemoData(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, ref int count, ref int nextId)
+        {
+            AddPreparedOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId,
+                new DateTime(2026, 3, 1), 1, "Купівля продуктів", 1250.50, "витрата", "Готівка");
+            AddPreparedOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId,
+                new DateTime(2026, 3, 2), 2, "Проїзд у маршрутці", 120.00, "витрата", "Картка");
+            AddPreparedOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId,
+                new DateTime(2026, 3, 3), 8, "Стипендія", 3200.00, "дохід", "Картка");
+            AddPreparedOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId,
+                new DateTime(2026, 3, 5), 6, "Оплата інтернету", 350.00, "витрата", "Картка");
+            AddPreparedOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId,
+                new DateTime(2026, 3, 7), 4, "Кіно з друзями", 480.00, "витрата", "Готівка");
+            AddPreparedOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId,
+                new DateTime(2026, 3, 10), 8, "Підробіток", 2500.00, "дохід", "Картка");
+
+            Console.WriteLine("Демонстраційні дані додано (6 записів).");
+        }
+
+        static void AddPreparedOperation(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, ref int count, ref int nextId,
+            DateTime date, int categoryId, string description, double amount, string type, string account)
+        {
+            if (count == ids.Length)
+                return;
+
+            ids[count] = nextId;
+            dates[count] = date;
+            categoryIds[count] = categoryId;
+            descriptions[count] = description;
+            amounts[count] = amount;
+            types[count] = type;
+            accounts[count] = account;
+
+            count++;
+            nextId++;
+        }
+
+        static void RemoveOperationById(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, ref int count, int id)
+        {
+            int position = -1;
+            for (int i = 0; i < count; i++)
+            {
+                if (ids[i] == id)
+                {
+                    position = i;
+                    break;
+                }
+            }
+
+            if (position == -1)
+            {
+                Console.WriteLine($"Запис з кодом {id} не знайдено. Нічого не видалено.");
+                return;
+            }
+
+            for (int i = position; i < count - 1; i++)
+            {
+                ids[i] = ids[i + 1];
+                dates[i] = dates[i + 1];
+                categoryIds[i] = categoryIds[i + 1];
+                descriptions[i] = descriptions[i + 1];
+                amounts[i] = amounts[i + 1];
+                types[i] = types[i + 1];
+                accounts[i] = accounts[i + 1];
+            }
+
+            ids[count - 1] = 0;
+            dates[count - 1] = default;
+            categoryIds[count - 1] = 0;
+            descriptions[count - 1] = string.Empty;
+            amounts[count - 1] = 0;
+            types[count - 1] = string.Empty;
+            accounts[count - 1] = string.Empty;
+
+            count--;
+            Console.WriteLine("Запис видалено.");
+        }
+
+        static void ShowCategoryList(string[] categories)
+        {
+            Console.WriteLine("Категорії:");
+            for (int i = 0; i < categories.Length; i++)
+                Console.WriteLine($"  {i + 1} — {categories[i]}");
+        }
+
+        static string GetCategoryName(string[] categories, int categoryId)
+        {
+            int index = categoryId - 1;
+            if (index >= 0 && index < categories.Length)
+                return categories[index];
+
+            return $"Код {categoryId}";
+        }
+
+        static string TrimToLength(string value, int maxLength)
+        {
+            if (string.IsNullOrEmpty(value))
+                return string.Empty;
+
+            if (value.Length <= maxLength)
+                return value;
+
+            if (maxLength <= 3)
+                return value.Substring(0, maxLength);
+
+            return value.Substring(0, maxLength - 3) + "...";
+        }
+
+        static DateTime ReadDate(string prompt)
+        {
+            string[] formats = { "dd.MM.yyyy", "d.M.yyyy", "dd.MM.yy", "d.M.yy" };
+
+            while (true)
+            {
+                Console.Write(prompt);
+                string text = (Console.ReadLine() ?? string.Empty).Trim();
+
+                if (DateTime.TryParseExact(text, formats, CultureInfo.GetCultureInfo("uk-UA"),
+                    DateTimeStyles.None, out DateTime value))
+                {
+                    return value;
+                }
+
+                if (DateTime.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.None, out value))
+                {
+                    return value;
+                }
+
+                Console.WriteLine("Помилка: введіть дату у форматі дд.мм.рррр, наприклад 05.03.2026.");
+            }
+        }
+
+        static string ReadText(string prompt)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string text = (Console.ReadLine() ?? string.Empty).Trim();
+
+                if (text.Length > 0)
+                    return text;
+
+                Console.WriteLine("Помилка: значення не може бути порожнім.");
+            }
+        }
+
+        static string ReadOperationType()
+        {
+            while (true)
+            {
+                Console.Write("Тип операції (1 — дохід, 2 — витрата): ");
+                string text = (Console.ReadLine() ?? string.Empty).Trim();
+
+                if (text == "1")
+                    return "дохід";
+                if (text == "2")
+                    return "витрата";
+
+                Console.WriteLine("Помилка: введіть 1 для доходу або 2 для витрати.");
+            }
         }
 
         static void ShowBalanceTable()
@@ -217,110 +483,6 @@ namespace PersonalFinance
             double season = Math.Sin((col + 1) * Math.PI / 6) * 120;
             double variation = (row * 37 + col * 19) % 60;
             return 300 + row * 150 + season + variation;
-        }
-
-        static void AddValue(double[] values, ref int count, double newValue, int capacity)
-        {
-            if (count == capacity)
-            {
-                Console.WriteLine("Місця більше немає.");
-                return;
-            }
-
-            values[count] = newValue;
-            count++;
-            Console.WriteLine("Запис додано.");
-        }
-
-        static void RemoveAt(double[] values, ref int count, int index)
-        {
-            if (index < 1 || index > count)
-            {
-                Console.WriteLine("Помилка: неправильний номер запису. Нічого не видалено.");
-                return;
-            }
-
-            int position = index - 1;
-            for (int i = position; i < count - 1; i++)
-                values[i] = values[i + 1];
-
-            count--;
-            Console.WriteLine("Запис видалено.");
-        }
-
-        static void PrintValues(double[] values, int count)
-        {
-            Console.WriteLine("--- Поточні значення ---");
-            if (count == 0)
-            {
-                Console.WriteLine("Масив порожній.");
-                return;
-            }
-
-            Console.WriteLine($"{"№",4}{"Сума, грн",16}");
-            for (int i = 0; i < count; i++)
-                Console.WriteLine($"{i + 1,4}{values[i],16:F2}");
-        }
-
-        static void FindMax(double[] values, int count, out double max, out int index)
-        {
-            if (count <= 0)
-            {
-                max = 0;
-                index = -1;
-                return;
-            }
-
-            max = values[0];
-            index = 0;
-
-            for (int i = 1; i < count; i++)
-            {
-                if (values[i] > max)
-                {
-                    max = values[i];
-                    index = i;
-                }
-            }
-        }
-
-        static void ShowStatistics(double[] values, int count)
-        {
-            Console.WriteLine("--- Статистика ---");
-            FindMax(values, count, out double max, out int index);
-
-            if (index < 0)
-            {
-                Console.WriteLine("Масив порожній. Статистику не побудовано.");
-                return;
-            }
-
-            Console.WriteLine($"Найбільше значення: {max:F2} грн.");
-            Console.WriteLine($"Номер запису: {index + 1}.");
-        }
-
-        static void RunPassingDemo()
-        {
-            int number = 5;
-            double[] demo = { 50, 70, 90 };
-
-            Console.WriteLine("--- Передавання аргументів ---");
-            Console.WriteLine($"До виклику: number = {number}, demo[0] = {demo[0]:F2}");
-
-            ChangeNumber(number);
-            ChangeArrayElement(demo);
-
-            Console.WriteLine($"Після виклику: number = {number}, demo[0] = {demo[0]:F2}");
-        }
-
-        static void ChangeNumber(int number)
-        {
-            number = 999;
-        }
-
-        static void ChangeArrayElement(double[] values)
-        {
-            values[0] = 999;
         }
 
         static double ReadDouble(string prompt, double min, double max)
