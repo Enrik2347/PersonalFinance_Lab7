@@ -62,26 +62,34 @@ namespace PersonalFinance
                         Pause();
                         break;
                     case "3":
-                        SeedDemoData(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId);
+                        FindOperations(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, categories);
                         Pause();
                         break;
                     case "4":
-                        if (count == 0)
-                            Console.WriteLine("Сховище порожнє, видаляти нічого.");
-                        else
-                            RemoveOperationById(ids, dates, categoryIds, descriptions, amounts, types, accounts,
-                                ref count, ReadInt("Код операції для видалення: ", 1, 1000000));
+                        EditOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, categories);
                         Pause();
                         break;
                     case "5":
-                        ShowBalanceTable();
+                        DeleteOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, categories);
                         Pause();
                         break;
                     case "6":
-                        ShowCategoryTable(categories, months);
+                        ShowSummary(ids, amounts, types, count);
                         Pause();
                         break;
                     case "7":
+                        SeedDemoData(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId);
+                        Pause();
+                        break;
+                    case "8":
+                        ShowBalanceTable();
+                        Pause();
+                        break;
+                    case "9":
+                        ShowCategoryTable(categories, months);
+                        Pause();
+                        break;
+                    case "10":
                         ShowAbout();
                         Pause();
                         break;
@@ -109,11 +117,14 @@ namespace PersonalFinance
             Console.WriteLine($"Записів у сховищі: {count}.");
             Console.WriteLine("1 — показати всі записи");
             Console.WriteLine("2 — додати запис");
-            Console.WriteLine("3 — заповнити демонстраційними даними");
-            Console.WriteLine("4 — видалити запис за номером");
-            Console.WriteLine("5 — баланс за місяць (табулювання)");
-            Console.WriteLine("6 — витрати за категоріями та місяцями");
-            Console.WriteLine("7 — довідка про тему");
+            Console.WriteLine("3 — знайти записи");
+            Console.WriteLine("4 — змінити запис");
+            Console.WriteLine("5 — видалити запис");
+            Console.WriteLine("6 — підсумки");
+            Console.WriteLine("7 — заповнити демонстраційними даними");
+            Console.WriteLine("8 — баланс за місяць (табулювання)");
+            Console.WriteLine("9 — витрати за категоріями та місяцями");
+            Console.WriteLine("10 — довідка про тему");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -200,25 +211,277 @@ namespace PersonalFinance
                 return;
             }
 
-            Console.WriteLine($"{"№",4} {"Дата",-12} {"Категорія",-12} {"Опис",-22} {"Сума, грн",12} {"Тип",-9} {"Рахунок",-12}");
-            Console.WriteLine(new string('-', 89));
-
+            PrintTableHeader();
             for (int i = 0; i < count; i++)
-            {
-                string categoryName = GetCategoryName(categories, categoryIds[i]);
-                string description = TrimToLength(descriptions[i], 22);
-                string account = TrimToLength(accounts[i], 12);
-
-                Console.WriteLine($"{ids[i],4} {dates[i],-12:dd.MM.yyyy} {categoryName,-12} {description,-22} {amounts[i],12:F2} {types[i],-9} {account,-12}");
-            }
-
-            Console.WriteLine(new string('-', 89));
-            Console.WriteLine($"Записів: {count}.");
+                PrintOperationRow(ids, dates, categoryIds, descriptions, amounts, types, accounts, i, categories);
+            PrintTableFooter(count);
 
             double balance = CalculateBalance(amounts, types, count);
             Console.WriteLine($"Підсумковий баланс: {balance:F2} грн.");
         }
 
+        static void PrintTableHeader()
+        {
+            Console.WriteLine($"{"№",4} {"Дата",-12} {"Категорія",-12} {"Опис",-22} {"Сума, грн",12} {"Тип",-9} {"Рахунок",-12}");
+            Console.WriteLine(new string('-', 89));
+        }
+
+        static void PrintOperationRow(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, int i, string[] categories)
+        {
+            string categoryName = GetCategoryName(categories, categoryIds[i]);
+            string description = TrimToLength(descriptions[i], 22);
+            string account = TrimToLength(accounts[i], 12);
+
+            Console.WriteLine($"{ids[i],4} {dates[i],-12:dd.MM.yyyy} {categoryName,-12} {description,-22} {amounts[i],12:F2} {types[i],-9} {account,-12}");
+        }
+
+        static void PrintTableFooter(int count)
+        {
+            Console.WriteLine(new string('-', 89));
+            Console.WriteLine($"Записів: {count}.");
+        }
+
+        static void FindOperations(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, int count, string[] categories)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Сховище порожнє, шукати нічого.");
+                return;
+            }
+
+            Console.WriteLine("--- Пошук записів ---");
+            Console.WriteLine("1 — за частиною опису");
+            Console.WriteLine("2 — за діапазоном суми");
+            Console.Write("Ваш вибір: ");
+            string choice = (Console.ReadLine() ?? string.Empty).Trim();
+            Console.WriteLine();
+
+            switch (choice)
+            {
+                case "1":
+                    FindByDescription(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, categories);
+                    break;
+                case "2":
+                    FindByAmountRange(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, categories);
+                    break;
+                default:
+                    Console.WriteLine("Немає такого режиму пошуку.");
+                    break;
+            }
+        }
+
+        static void FindByDescription(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, int count, string[] categories)
+        {
+            string query = ReadText("Фрагмент опису: ");
+            string queryLower = query.ToLower();
+
+            int found = 0;
+            for (int i = 0; i < count; i++)
+            {
+                string description = descriptions[i] ?? string.Empty;
+                if (description.ToLower().Contains(queryLower))
+                {
+                    if (found == 0)
+                        PrintTableHeader();
+                    PrintOperationRow(ids, dates, categoryIds, descriptions, amounts, types, accounts, i, categories);
+                    found++;
+                }
+            }
+
+            if (found == 0)
+            {
+                Console.WriteLine($"Нічого не знайдено за запитом \"{query}\".");
+                return;
+            }
+
+            PrintTableFooter(found);
+        }
+
+        static void FindByAmountRange(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, int count, string[] categories)
+        {
+            double from = ReadDouble("Сума від, грн (0–100000): ", 0, MaxExpense);
+            double to = ReadDouble($"Сума до, грн ({from:F2}–100000): ", from, MaxExpense);
+
+            int found = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (amounts[i] >= from && amounts[i] <= to)
+                {
+                    if (found == 0)
+                        PrintTableHeader();
+                    PrintOperationRow(ids, dates, categoryIds, descriptions, amounts, types, accounts, i, categories);
+                    found++;
+                }
+            }
+
+            if (found == 0)
+            {
+                Console.WriteLine($"Записів із сумою від {from:F2} до {to:F2} грн не знайдено.");
+                return;
+            }
+
+            PrintTableFooter(found);
+        }
+
+        static int FindIndexById(int[] ids, int count, int id)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (ids[i] == id)
+                    return i;
+            }
+
+            return -1;
+        }
+
+        static void EditOperation(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, int count, string[] categories)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Сховище порожнє, змінювати нічого.");
+                return;
+            }
+
+            int id = ReadInt("Код запису для зміни: ", 1, 1000000);
+            int index = FindIndexById(ids, count, id);
+            if (index == -1)
+            {
+                Console.WriteLine($"Запису з кодом {id} немає.");
+                return;
+            }
+
+            Console.WriteLine("Натисніть Enter, щоб залишити поточне значення.");
+
+            DateTime newDate = ReadDateOptional($"Дата [{dates[index]:dd.MM.yyyy}]: ", dates[index]);
+
+            ShowCategoryList(categories);
+            string categoryPrompt = $"Код категорії [{categoryIds[index]} — {GetCategoryName(categories, categoryIds[index])}]: ";
+            int newCategoryId = ReadIntOptional(categoryPrompt, 1, categories.Length, categoryIds[index]);
+
+            string newDescription = ReadTextOptional($"Опис [{descriptions[index]}]: ", descriptions[index]);
+            double newAmount = ReadDoubleOptional($"Сума, грн [{amounts[index]:F2}]: ", 0.01, MaxExpense, amounts[index]);
+            string newType = ReadOperationTypeOptional($"Тип [{types[index]}] (1 — дохід, 2 — витрата): ", types[index]);
+            string newAccount = ReadTextOptional($"Рахунок [{accounts[index]}]: ", accounts[index]);
+
+            dates[index] = newDate;
+            categoryIds[index] = newCategoryId;
+            descriptions[index] = newDescription;
+            amounts[index] = newAmount;
+            types[index] = newType;
+            accounts[index] = newAccount;
+
+            Console.WriteLine($"Запис №{id} оновлено.");
+        }
+
+        static void DeleteOperation(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, ref int count, string[] categories)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Сховище порожнє.");
+                return;
+            }
+
+            int id = ReadInt("Код запису для видалення: ", 1, 1000000);
+            int index = FindIndexById(ids, count, id);
+            if (index == -1)
+            {
+                Console.WriteLine($"Запису з кодом {id} немає.");
+                return;
+            }
+
+            Console.Write($"Видалити запис №{id} ({descriptions[index]}, {amounts[index]:F2} грн)? (так/ні): ");
+            string answer = (Console.ReadLine() ?? string.Empty).Trim().ToLower();
+            if (answer != "так")
+            {
+                Console.WriteLine("Скасовано.");
+                return;
+            }
+
+            for (int i = index; i < count - 1; i++)
+            {
+                ids[i] = ids[i + 1];
+                dates[i] = dates[i + 1];
+                categoryIds[i] = categoryIds[i + 1];
+                descriptions[i] = descriptions[i + 1];
+                amounts[i] = amounts[i + 1];
+                types[i] = types[i + 1];
+                accounts[i] = accounts[i + 1];
+            }
+
+            ids[count - 1] = 0;
+            dates[count - 1] = default;
+            categoryIds[count - 1] = 0;
+            descriptions[count - 1] = string.Empty;
+            amounts[count - 1] = 0;
+            types[count - 1] = string.Empty;
+            accounts[count - 1] = string.Empty;
+
+            count--;
+            Console.WriteLine($"Запис №{id} видалено. Лишилося записів: {count}.");
+        }
+
+        static void ShowSummary(int[] ids, double[] amounts, string[] types, int count)
+        {
+            Console.WriteLine("--- Підсумки ---");
+
+            if (count == 0)
+            {
+                Console.WriteLine("Сховище порожнє, підсумки рахувати ні з чого.");
+                return;
+            }
+
+            CalculateSummary(ids, amounts, types, count,
+                out double balance, out double minAmount, out int minId,
+                out double maxAmount, out int maxId, out double average);
+
+            Console.WriteLine($"Кількість записів: {count}.");
+            Console.WriteLine($"Підсумковий баланс (доходи мінус витрати): {balance:F2} грн.");
+            Console.WriteLine($"Найменша сума: {minAmount:F2} грн (запис №{minId}).");
+            Console.WriteLine($"Найбільша сума: {maxAmount:F2} грн (запис №{maxId}).");
+            Console.WriteLine($"Середня сума: {average:F2} грн.");
+        }
+
+        static void CalculateSummary(int[] ids, double[] amounts, string[] types, int count,
+            out double balance, out double minAmount, out int minId,
+            out double maxAmount, out int maxId, out double average)
+        {
+            balance = 0;
+            minAmount = amounts[0];
+            maxAmount = amounts[0];
+            minId = ids[0];
+            maxId = ids[0];
+            double sumAmount = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (types[i] == "дохід")
+                    balance += amounts[i];
+                else
+                    balance -= amounts[i];
+
+                sumAmount += amounts[i];
+
+                if (amounts[i] < minAmount)
+                {
+                    minAmount = amounts[i];
+                    minId = ids[i];
+                }
+
+                if (amounts[i] > maxAmount)
+                {
+                    maxAmount = amounts[i];
+                    maxId = ids[i];
+                }
+            }
+
+            average = sumAmount / count;
+        }
         static double CalculateBalance(double[] amounts, string[] types, int count)
         {
             double balance = 0;
@@ -270,48 +533,6 @@ namespace PersonalFinance
 
             count++;
             nextId++;
-        }
-
-        static void RemoveOperationById(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
-            double[] amounts, string[] types, string[] accounts, ref int count, int id)
-        {
-            int position = -1;
-            for (int i = 0; i < count; i++)
-            {
-                if (ids[i] == id)
-                {
-                    position = i;
-                    break;
-                }
-            }
-
-            if (position == -1)
-            {
-                Console.WriteLine($"Запис з кодом {id} не знайдено. Нічого не видалено.");
-                return;
-            }
-
-            for (int i = position; i < count - 1; i++)
-            {
-                ids[i] = ids[i + 1];
-                dates[i] = dates[i + 1];
-                categoryIds[i] = categoryIds[i + 1];
-                descriptions[i] = descriptions[i + 1];
-                amounts[i] = amounts[i + 1];
-                types[i] = types[i + 1];
-                accounts[i] = accounts[i + 1];
-            }
-
-            ids[count - 1] = 0;
-            dates[count - 1] = default;
-            categoryIds[count - 1] = 0;
-            descriptions[count - 1] = string.Empty;
-            amounts[count - 1] = 0;
-            types[count - 1] = string.Empty;
-            accounts[count - 1] = string.Empty;
-
-            count--;
-            Console.WriteLine("Запис видалено.");
         }
 
         static void ShowCategoryList(string[] categories)
@@ -368,6 +589,33 @@ namespace PersonalFinance
             }
         }
 
+        static DateTime ReadDateOptional(string prompt, DateTime current)
+        {
+            string[] formats = { "dd.MM.yyyy", "d.M.yyyy", "dd.MM.yy", "d.M.yy" };
+
+            while (true)
+            {
+                Console.Write(prompt);
+                string text = (Console.ReadLine() ?? string.Empty).Trim();
+
+                if (text.Length == 0)
+                    return current;
+
+                if (DateTime.TryParseExact(text, formats, CultureInfo.GetCultureInfo("uk-UA"),
+                    DateTimeStyles.None, out DateTime value))
+                {
+                    return value;
+                }
+
+                if (DateTime.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.None, out value))
+                {
+                    return value;
+                }
+
+                Console.WriteLine("Помилка: введіть дату у форматі дд.мм.рррр або натисніть Enter.");
+            }
+        }
+
         static string ReadText(string prompt)
         {
             while (true)
@@ -380,6 +628,17 @@ namespace PersonalFinance
 
                 Console.WriteLine("Помилка: значення не може бути порожнім.");
             }
+        }
+
+        static string ReadTextOptional(string prompt, string current)
+        {
+            Console.Write(prompt);
+            string text = (Console.ReadLine() ?? string.Empty).Trim();
+
+            if (text.Length == 0)
+                return current;
+
+            return text;
         }
 
         static string ReadOperationType()
@@ -395,6 +654,84 @@ namespace PersonalFinance
                     return "витрата";
 
                 Console.WriteLine("Помилка: введіть 1 для доходу або 2 для витрати.");
+            }
+        }
+
+        static string ReadOperationTypeOptional(string prompt, string current)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string text = (Console.ReadLine() ?? string.Empty).Trim();
+
+                if (text.Length == 0)
+                    return current;
+                if (text == "1")
+                    return "дохід";
+                if (text == "2")
+                    return "витрата";
+
+                Console.WriteLine("Помилка: введіть 1, 2 або натисніть Enter.");
+            }
+        }
+
+        static int ReadIntOptional(string prompt, int min, int max, int current)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string text = (Console.ReadLine() ?? string.Empty).Trim();
+
+                if (text.Length == 0)
+                    return current;
+
+                if (!int.TryParse(text, out int value))
+                {
+                    Console.WriteLine("Помилка: потрібне ціле число. Спробуйте ще раз.");
+                    continue;
+                }
+
+                if (value < min || value > max)
+                {
+                    Console.WriteLine($"Помилка: число має бути від {min} до {max}.");
+                    continue;
+                }
+
+                return value;
+            }
+        }
+
+        static double ReadDoubleOptional(string prompt, double min, double max, double current)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string text = (Console.ReadLine() ?? string.Empty).Trim();
+
+                if (text.Length == 0)
+                    return current;
+
+                double value;
+                bool parsed = double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
+                if (!parsed)
+                {
+                    string normalized = text.Replace(',', '.');
+                    parsed = double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+                }
+
+                if (!parsed)
+                {
+                    Console.WriteLine("Помилка: це не число. Спробуйте ще раз.");
+                    continue;
+                }
+
+                if (value < min || value > max)
+                {
+                    Console.WriteLine($"Помилка: число має бути від {min:F2} до {max:F2}.");
+                    continue;
+                }
+
+                return value;
             }
         }
 
