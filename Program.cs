@@ -8,6 +8,7 @@ namespace PersonalFinance
     {
         const int Capacity = 100;
         const int CatCapacity = 20;
+        const int UserCapacity = 20;
         const double MonthlyIncome = 12000;
         const int DaysInMonth = 30;
         const double MaxExpense = 100000;
@@ -35,6 +36,16 @@ namespace PersonalFinance
             int nextCatId = 1;
             SeedCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
 
+            int[] userIds = new int[UserCapacity];
+            string[] logins = new string[UserCapacity];
+            int[] passwordHashes = new int[UserCapacity];
+            string[] fullNames = new string[UserCapacity];
+            string[] roles = new string[UserCapacity];
+            bool[] userActive = new bool[UserCapacity];
+            int userCount = 0;
+            int nextUserId = 1;
+            EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+
             string[] months =
             {
                 "Січ", "Лют", "Бер", "Кві", "Тра", "Чер",
@@ -44,62 +55,44 @@ namespace PersonalFinance
             bool running = true;
             while (running)
             {
-                ShowMenu(count, catCount);
-                string choice = (Console.ReadLine() ?? string.Empty).Trim();
+                ShowAuthMenu();
+                string authChoice = (ReadLineSafe()).Trim();
+                if (authChoice.Length == 0 && IsInputEnded())
+                {
+                    running = false;
+                    break;
+                }
                 Console.WriteLine();
 
-                switch (choice)
+                switch (authChoice)
                 {
                     case "1":
-                        PrintOperations(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, catIds, catNames, catCount);
-                        Pause();
+                        int loggedIn = Login(logins, passwordHashes, userActive, userCount);
+                        if (loggedIn != -1)
+                        {
+                            Console.WriteLine($"Вітаємо, {fullNames[loggedIn]} ({roles[loggedIn]}).");
+                            Pause();
+                            RunUserSession(loggedIn,
+                                ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId,
+                                catIds, catNames, catActive, ref catCount, ref nextCatId,
+                                userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId,
+                                months);
+                        }
+                        else
+                        {
+                            Pause();
+                        }
                         break;
                     case "2":
-                        AddOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts,
-                            ref count, ref nextId, Capacity, catIds, catNames, catActive, catCount);
-                        Pause();
-                        break;
-                    case "3":
-                        FindOperations(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, catIds, catNames, catCount);
-                        Pause();
-                        break;
-                    case "4":
-                        EditOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, catIds, catNames, catActive, catCount);
-                        Pause();
-                        break;
-                    case "5":
-                        DeleteOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, catIds, catNames, catCount);
-                        Pause();
-                        break;
-                    case "6":
-                        ShowSummary(ids, amounts, types, count);
-                        Pause();
-                        break;
-                    case "7":
-                        ManageCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
-                        Pause();
-                        break;
-                    case "8":
-                        ShowCategoryReport(ids, dates, categoryIds, amounts, types, count, catIds, catNames, catCount, months);
-                        Pause();
-                        break;
-                    case "9":
-                        SeedDemoData(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId);
-                        Pause();
-                        break;
-                    case "10":
-                        ShowBalanceTable();
-                        Pause();
-                        break;
-                    case "11":
-                        ShowAbout();
+                        RegisterUser(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
                         Pause();
                         break;
                     case "0":
                         running = false;
                         break;
                     default:
-                        RejectChoice();
+                        Console.WriteLine("Немає такого пункту. Спробуйте ще раз.");
+                        Pause();
                         break;
                 }
             }
@@ -113,30 +106,145 @@ namespace PersonalFinance
             Console.OutputEncoding = Encoding.UTF8;
         }
 
-        static void ShowMenu(int count, int catCount)
+        static void ShowAuthMenu()
+        {
+            Console.WriteLine("=== Особисті фінанси: вхід ===");
+            Console.WriteLine("1 — увійти");
+            Console.WriteLine("2 — зареєструватися");
+            Console.WriteLine("0 — вихід із програми");
+            Console.Write("Ваш вибір: ");
+        }
+
+        static void RunUserSession(int userIndex,
+            int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, ref int count, ref int nextId,
+            int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId,
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, ref int userCount, ref int nextUserId,
+            string[] months)
+        {
+            bool loggedIn = true;
+            while (loggedIn)
+            {
+                string role = roles[userIndex];
+                ShowMenu(count, catCount, role);
+                string choice = (ReadLineSafe()).Trim();
+                if (choice.Length == 0 && IsInputEnded())
+                {
+                    loggedIn = false;
+                    break;
+                }
+                Console.WriteLine();
+
+                switch (choice)
+                {
+                    case "1":
+                        PrintOperations(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, catIds, catNames, catCount);
+                        Pause();
+                        break;
+                    case "2":
+                        AddOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts,
+                            ref count, ref nextId, Capacity, catIds, catNames, catActive, catCount, role);
+                        Pause();
+                        break;
+                    case "3":
+                        FindOperations(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, catIds, catNames, catCount);
+                        Pause();
+                        break;
+                    case "4":
+                        EditOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, catIds, catNames, catActive, catCount, role);
+                        Pause();
+                        break;
+                    case "5":
+                        DeleteOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, catIds, catNames, catCount, role);
+                        Pause();
+                        break;
+                    case "6":
+                        ShowSummary(ids, amounts, types, count);
+                        Pause();
+                        break;
+                    case "7":
+                        ManageCategories(catIds, catNames, catActive, ref catCount, ref nextCatId, role);
+                        Pause();
+                        break;
+                    case "8":
+                        ShowCategoryReport(ids, dates, categoryIds, amounts, types, count, catIds, catNames, catCount, months);
+                        Pause();
+                        break;
+                    case "9":
+                        SeedDemoData(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId, role);
+                        Pause();
+                        break;
+                    case "10":
+                        ShowBalanceTable();
+                        Pause();
+                        break;
+                    case "11":
+                        ShowAbout();
+                        Pause();
+                        break;
+                    case "12":
+                        ShowCharStudy();
+                        Pause();
+                        break;
+                    case "13":
+                        ChangePassword(passwordHashes, userIndex);
+                        Pause();
+                        break;
+                    case "0":
+                        loggedIn = false;
+                        Console.WriteLine("Вихід з акаунта.");
+                        Pause();
+                        break;
+                    default:
+                        RejectChoice();
+                        break;
+                }
+            }
+        }
+
+        static void ShowMenu(int count, int catCount, string role)
         {
             Console.WriteLine("=== Особисті фінанси ===");
-            Console.WriteLine($"Записів: {count}, категорій у довіднику: {catCount}.");
+            Console.WriteLine($"Користувач: роль «{role}». Записів: {count}, категорій у довіднику: {catCount}.");
             Console.WriteLine("1 — показати всі записи");
-            Console.WriteLine("2 — додати запис");
+            if (IsAdmin(role))
+                Console.WriteLine("2 — додати запис");
             Console.WriteLine("3 — знайти записи");
-            Console.WriteLine("4 — змінити запис");
-            Console.WriteLine("5 — видалити запис");
+            if (IsAdmin(role))
+                Console.WriteLine("4 — змінити запис");
+            if (IsAdmin(role))
+                Console.WriteLine("5 — видалити запис");
             Console.WriteLine("6 — підсумки");
-            Console.WriteLine("7 — довідник категорій");
+            if (IsAdmin(role))
+                Console.WriteLine("7 — довідник категорій");
             Console.WriteLine("8 — зведена таблиця (категорії × місяці)");
-            Console.WriteLine("9 — заповнити демонстраційними даними");
+            if (IsAdmin(role))
+                Console.WriteLine("9 — заповнити демонстраційними даними");
             Console.WriteLine("10 — баланс за місяць (табулювання)");
             Console.WriteLine("11 — довідка про тему");
-            Console.WriteLine("0 — вихід");
+            Console.WriteLine("12 — дослід кодів символів (ASCII/Unicode/UTF-8)");
+            Console.WriteLine("13 — змінити пароль");
+            Console.WriteLine("0 — вийти з акаунта");
             Console.Write("Ваш вибір: ");
+        }
+
+        static bool IsInputEnded()
+        {
+            return Console.IsInputRedirected && Console.In.Peek() == -1;
         }
 
         static void Pause()
         {
             Console.WriteLine("\nНатисніть будь-яку клавішу...");
             if (Console.IsInputRedirected)
+            {
+                if (IsInputEnded())
+                {
+                    Console.WriteLine();
+                    Environment.Exit(0);
+                }
                 Console.ReadLine();
+            }
             else
                 Console.ReadKey(true);
             if (!Console.IsOutputRedirected)
@@ -154,9 +262,253 @@ namespace PersonalFinance
             Console.WriteLine("Тема проєкту: Особисті фінанси (варіант 22).");
             Console.WriteLine("Головна сутність: Операція (паралельні масиви).");
             Console.WriteLine("Довідник: Категорія (окрема сутність з кодом, назвою, ознакою активності).");
+            Console.WriteLine("Користувач: логін, відбиток пароля, ПІБ, роль, активність.");
             Console.WriteLine("Зв'язок: операція зберігає код категорії з довідника.");
             Console.WriteLine("Зведена таблиця: суми витрат за категоріями (рядки) та місяцями (стовпці).");
-            Console.WriteLine($"Місткість сховища: {Capacity} записів, {CatCapacity} категорій.");
+            Console.WriteLine($"Місткість: {Capacity} записів, {CatCapacity} категорій, {UserCapacity} користувачів.");
+        }
+
+        static bool IsAdmin(string role)
+        {
+            return string.Equals(role, "адміністратор", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static bool RequireAdmin(string role)
+        {
+            if (IsAdmin(role))
+                return true;
+            Console.WriteLine("Ця дія доступна лише адміністратору.");
+            return false;
+        }
+
+        static void EnsureDefaultAdmin(int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+        {
+            if (userCount > 0)
+                return;
+
+            userIds[userCount] = nextUserId;
+            logins[userCount] = "admin";
+            passwordHashes[userCount] = PasswordHash("admin123");
+            fullNames[userCount] = "Адміністратор";
+            roles[userCount] = "адміністратор";
+            userActive[userCount] = true;
+            userCount++;
+            nextUserId++;
+        }
+
+        static int PasswordHash(string password)
+        {
+            int hash = 7;
+            for (int i = 0; i < password.Length; i++)
+            {
+                hash = hash * 31 + (int)password[i];
+            }
+            return hash;
+        }
+
+        static string ReadPassword(string prompt)
+        {
+            Console.Write(prompt);
+            string password = "";
+            while (true)
+            {
+                ConsoleKeyInfo key;
+                if (Console.IsInputRedirected)
+                {
+                    string line = ReadLineSafe();
+                    Console.WriteLine();
+                    return line;
+                }
+
+                key = Console.ReadKey(true);
+                if (key.Key == ConsoleKey.Enter)
+                {
+                    Console.WriteLine();
+                    return password;
+                }
+                if (key.Key == ConsoleKey.Backspace)
+                {
+                    if (password.Length > 0)
+                    {
+                        password = password.Substring(0, password.Length - 1);
+                        Console.Write("\b \b");
+                    }
+                    continue;
+                }
+                if (char.IsControl(key.KeyChar))
+                    continue;
+                password += key.KeyChar;
+                Console.Write("*");
+            }
+        }
+
+        static void RegisterUser(int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+        {
+            Console.WriteLine("--- Реєстрація ---");
+            if (userCount == UserCapacity)
+            {
+                Console.WriteLine("Більше користувачів додати не можна.");
+                return;
+            }
+
+            string login = ReadLogin("Логін (3-20 символів): ");
+            if (login.Length < 3 || login.Length > 20)
+            {
+                Console.WriteLine("Логін має містити від 3 до 20 символів.");
+                return;
+            }
+            for (int i = 0; i < userCount; i++)
+            {
+                if (string.Equals(logins[i], login, StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine("Такий логін уже зайнятий.");
+                    return;
+                }
+            }
+
+            string password = ReadPassword("Пароль (мінімум 4 символи): ");
+            if (password.Length < 4)
+            {
+                Console.WriteLine("Пароль закороткий.");
+                return;
+            }
+
+            string fullName = ReadName("Прізвище та ім'я: ");
+
+            userIds[userCount] = nextUserId;
+            logins[userCount] = login;
+            passwordHashes[userCount] = PasswordHash(password);
+            fullNames[userCount] = fullName;
+            roles[userCount] = "користувач";
+            userActive[userCount] = true;
+            userCount++;
+            nextUserId++;
+
+            Console.WriteLine($"Користувача {login} створено з роллю «користувач».");
+        }
+
+        static int Login(string[] logins, int[] passwordHashes, bool[] userActive, int userCount)
+        {
+            Console.WriteLine("--- Вхід ---");
+            string login = ReadLogin("Логін: ");
+            string password = ReadPassword("Пароль: ");
+            int hash = PasswordHash(password);
+
+            for (int i = 0; i < userCount; i++)
+            {
+                if (string.Equals(logins[i], login, StringComparison.OrdinalIgnoreCase)
+                    && passwordHashes[i] == hash
+                    && userActive[i])
+                {
+                    return i;
+                }
+            }
+
+            Console.WriteLine("Неправильний логін або пароль.");
+            return -1;
+        }
+
+        static void ChangePassword(int[] passwordHashes, int userIndex)
+        {
+            Console.WriteLine("--- Зміна пароля ---");
+            string current = ReadPassword("Поточний пароль: ");
+            if (PasswordHash(current) != passwordHashes[userIndex])
+            {
+                Console.WriteLine("Поточний пароль неправильний.");
+                return;
+            }
+
+            string newPassword = ReadPassword("Новий пароль (мінімум 4 символи): ");
+            if (newPassword.Length < 4)
+            {
+                Console.WriteLine("Пароль закороткий.");
+                return;
+            }
+
+            string confirm = ReadPassword("Повторіть новий пароль: ");
+            if (newPassword != confirm)
+            {
+                Console.WriteLine("Паролі не збігаються.");
+                return;
+            }
+
+            passwordHashes[userIndex] = PasswordHash(newPassword);
+            Console.WriteLine("Пароль змінено.");
+        }
+
+        static string ReadLineSafe()
+        {
+            string? line = Console.ReadLine();
+            if (line == null)
+            {
+                if (Console.IsInputRedirected)
+                    Environment.Exit(0);
+                return string.Empty;
+            }
+            return line;
+        }
+static string ReadLogin(string prompt)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string login = Normalize(ReadLineSafe());
+                if (login.Length == 0)
+                {
+                    Console.WriteLine("Помилка: логін не може бути порожнім.");
+                    continue;
+                }
+                if (login.Contains(" "))
+                {
+                    Console.WriteLine("Помилка: логін не повинен містити пробілів.");
+                    continue;
+                }
+                return login;
+            }
+        }
+
+        static void ShowCharStudy()
+        {
+            Console.WriteLine("--- Дослід кодів символів ---");
+            Console.Write("Введіть рядок для аналізу: ");
+            string text = ReadLineSafe();
+            if (text.Length == 0)
+            {
+                Console.WriteLine("Порожній рядок — немає що аналізувати.");
+                return;
+            }
+
+            Console.WriteLine();
+            Console.WriteLine($"{Fit("Символ", 8)} {Fit("Код (Unicode)", 14)} {Fit("UTF-8, байт", 12)}");
+            Console.WriteLine(new string('-', 38));
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                string symbol;
+                string codeText;
+                int bytes;
+
+                if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                {
+                    symbol = text.Substring(i, 2);
+                    codeText = char.ConvertToUtf32(c, text[i + 1]).ToString();
+                    bytes = Encoding.UTF8.GetByteCount(symbol);
+                    Console.WriteLine($"{Fit(symbol, 8)} {Fit(codeText, 14)} {Fit(bytes.ToString(), 12)}");
+                    i++;
+                    continue;
+                }
+
+                symbol = char.IsControl(c) ? "?" : c.ToString();
+                codeText = ((int)c).ToString();
+                bytes = Encoding.UTF8.GetByteCount(symbol);
+                Console.WriteLine($"{Fit(symbol, 8)} {Fit(codeText, 14)} {Fit(bytes.ToString(), 12)}");
+            }
+
+            Console.WriteLine(new string('-', 38));
+            Console.WriteLine($"Символів (Length): {text.Length}");
+            Console.WriteLine($"Байтів у UTF-8 (GetByteCount): {Encoding.UTF8.GetByteCount(text)}");
         }
 
         static void SeedCategories(int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId)
@@ -209,14 +561,16 @@ namespace PersonalFinance
             return true;
         }
 
-        static void ManageCategories(int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId)
+        static void ManageCategories(int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId, string role)
         {
+            if (!RequireAdmin(role))
+                return;
             Console.WriteLine("--- Довідник категорій ---");
             Console.WriteLine("1 — показати всі категорії");
             Console.WriteLine("2 — додати категорію");
             Console.WriteLine("3 — деактивувати категорію");
             Console.Write("Ваш вибір: ");
-            string choice = (Console.ReadLine() ?? string.Empty).Trim();
+            string choice = (ReadLineSafe()).Trim();
             Console.WriteLine();
 
             switch (choice)
@@ -350,8 +704,10 @@ namespace PersonalFinance
         static void AddOperation(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
             double[] amounts, string[] types, string[] accounts,
             ref int count, ref int nextId, int capacity,
-            int[] catIds, string[] catNames, bool[] catActive, int catCount)
+            int[] catIds, string[] catNames, bool[] catActive, int catCount, string role)
         {
+            if (!RequireAdmin(role))
+                return;
             if (count == capacity)
             {
                 Console.WriteLine("Сховище заповнене, новий запис додати не можна.");
@@ -442,7 +798,7 @@ namespace PersonalFinance
             Console.WriteLine("2 — за діапазоном суми");
             Console.WriteLine("3 — за всіма текстовими полями");
             Console.Write("Ваш вибір: ");
-            string choice = (Console.ReadLine() ?? string.Empty).Trim();
+            string choice = (ReadLineSafe()).Trim();
             Console.WriteLine();
 
             switch (choice)
@@ -503,7 +859,7 @@ namespace PersonalFinance
             Console.WriteLine("1 — шукати будь-де в рядку");
             Console.WriteLine("2 — шукати тільки з початку значення");
             Console.Write("Режим: ");
-            string mode = (Console.ReadLine() ?? string.Empty).Trim();
+            string mode = (ReadLineSafe()).Trim();
             Console.WriteLine();
             if (mode != "1" && mode != "2")
             {
@@ -612,8 +968,10 @@ namespace PersonalFinance
 
         static void EditOperation(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
             double[] amounts, string[] types, string[] accounts, int count,
-            int[] catIds, string[] catNames, bool[] catActive, int catCount)
+            int[] catIds, string[] catNames, bool[] catActive, int catCount, string role)
         {
+            if (!RequireAdmin(role))
+                return;
             if (count == 0)
             {
                 Console.WriteLine("Сховище порожнє, змінювати нічого.");
@@ -653,8 +1011,10 @@ namespace PersonalFinance
 
         static void DeleteOperation(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
             double[] amounts, string[] types, string[] accounts, ref int count,
-            int[] catIds, string[] catNames, int catCount)
+            int[] catIds, string[] catNames, int catCount, string role)
         {
+            if (!RequireAdmin(role))
+                return;
             if (count == 0)
             {
                 Console.WriteLine("Сховище порожнє.");
@@ -670,7 +1030,7 @@ namespace PersonalFinance
             }
 
             Console.Write($"Видалити запис №{id} ({descriptions[index]}, {amounts[index]:F2} грн)? (так/ні): ");
-            string answer = (Console.ReadLine() ?? string.Empty).Trim();
+            string answer = (ReadLineSafe()).Trim();
             if (!string.Equals(answer, "так", StringComparison.OrdinalIgnoreCase))
             {
                 Console.WriteLine("Скасовано.");
@@ -838,8 +1198,10 @@ namespace PersonalFinance
         }
 
         static void SeedDemoData(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
-            double[] amounts, string[] types, string[] accounts, ref int count, ref int nextId)
+            double[] amounts, string[] types, string[] accounts, ref int count, ref int nextId, string role)
         {
+            if (!RequireAdmin(role))
+                return;
             AddPreparedOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId,
                 new DateTime(2026, 1, 10), 1, "Купівля продуктів", 1250.50, "витрата", "Готівка");
             AddPreparedOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId,
@@ -926,7 +1288,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write(prompt);
-                string text = (Console.ReadLine() ?? string.Empty).Trim();
+                string text = (ReadLineSafe()).Trim();
                 if (DateTime.TryParseExact(text, formats, CultureInfo.GetCultureInfo("uk-UA"), DateTimeStyles.None, out DateTime value))
                     return value;
                 if (DateTime.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.None, out value))
@@ -941,7 +1303,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write(prompt);
-                string text = (Console.ReadLine() ?? string.Empty).Trim();
+                string text = (ReadLineSafe()).Trim();
                 if (text.Length == 0)
                     return current;
                 if (DateTime.TryParseExact(text, formats, CultureInfo.GetCultureInfo("uk-UA"), DateTimeStyles.None, out DateTime value))
@@ -957,7 +1319,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write(prompt);
-                string text = Normalize(Console.ReadLine() ?? string.Empty);
+                string text = Normalize(ReadLineSafe());
                 if (text.Length > 0)
                     return text;
                 Console.WriteLine("Помилка: значення не може бути порожнім.");
@@ -967,7 +1329,7 @@ namespace PersonalFinance
         static string ReadTextOptional(string prompt, string current)
         {
             Console.Write(prompt);
-            string text = Normalize(Console.ReadLine() ?? string.Empty);
+            string text = Normalize(ReadLineSafe());
             if (text.Length == 0)
                 return current;
             return text;
@@ -978,7 +1340,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write(prompt);
-                string text = Normalize(Console.ReadLine() ?? string.Empty);
+                string text = Normalize(ReadLineSafe());
                 if (text.Length == 0)
                 {
                     Console.WriteLine("Помилка: значення не може бути порожнім.");
@@ -998,7 +1360,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write(prompt);
-                string text = Normalize(Console.ReadLine() ?? string.Empty);
+                string text = Normalize(ReadLineSafe());
                 if (text.Length == 0)
                     return current;
                 if (!LooksLikeName(text))
@@ -1013,7 +1375,7 @@ namespace PersonalFinance
         static string ReadSearchQuery(string prompt)
         {
             Console.Write(prompt);
-            return Normalize(Console.ReadLine() ?? string.Empty);
+            return Normalize(ReadLineSafe());
         }
 
         static string ReadOperationType()
@@ -1021,7 +1383,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write("Тип операції (1 — дохід, 2 — витрата): ");
-                string text = (Console.ReadLine() ?? string.Empty).Trim();
+                string text = (ReadLineSafe()).Trim();
                 if (text == "1") return "дохід";
                 if (text == "2") return "витрата";
                 Console.WriteLine("Помилка: введіть 1 для доходу або 2 для витрати.");
@@ -1033,7 +1395,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write(prompt);
-                string text = (Console.ReadLine() ?? string.Empty).Trim();
+                string text = (ReadLineSafe()).Trim();
                 if (text.Length == 0) return current;
                 if (text == "1") return "дохід";
                 if (text == "2") return "витрата";
@@ -1046,7 +1408,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write(prompt);
-                string text = (Console.ReadLine() ?? string.Empty).Trim();
+                string text = (ReadLineSafe()).Trim();
                 if (!int.TryParse(text, out int value))
                 {
                     Console.WriteLine("Помилка: потрібне ціле число. Спробуйте ще раз.");
@@ -1066,7 +1428,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write(prompt);
-                string text = (Console.ReadLine() ?? string.Empty).Trim();
+                string text = (ReadLineSafe()).Trim();
                 if (text.Length == 0)
                     return current;
                 if (!int.TryParse(text, out int value))
@@ -1088,7 +1450,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write(prompt);
-                string text = (Console.ReadLine() ?? string.Empty).Trim();
+                string text = (ReadLineSafe()).Trim();
                 if (text.Length == 0)
                     return current;
                 if (!int.TryParse(text, out int value))
@@ -1116,7 +1478,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write(prompt);
-                string text = (Console.ReadLine() ?? string.Empty).Trim();
+                string text = (ReadLineSafe()).Trim();
                 double value;
                 bool parsed = double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
                 if (!parsed)
@@ -1143,7 +1505,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write(prompt);
-                string text = (Console.ReadLine() ?? string.Empty).Trim();
+                string text = (ReadLineSafe()).Trim();
                 if (text.Length == 0)
                     return current;
                 double value;
