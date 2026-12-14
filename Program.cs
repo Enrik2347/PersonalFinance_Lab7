@@ -179,16 +179,22 @@ namespace PersonalFinance
                 return false;
             }
 
-            string trimmed = name.Trim();
+            string trimmed = Normalize(name);
             if (trimmed.Length == 0)
             {
                 Console.WriteLine("Назва категорії не може бути порожньою.");
                 return false;
             }
 
+            if (!LooksLikeName(trimmed))
+            {
+                Console.WriteLine("Назва категорії має містити щонайменше дві літери; цифри й службові символи не дозволені.");
+                return false;
+            }
+
             for (int i = 0; i < catCount; i++)
             {
-                if (catNames[i].ToLower() == trimmed.ToLower())
+                if (string.Equals(catNames[i], trimmed, StringComparison.OrdinalIgnoreCase))
                 {
                     Console.WriteLine("Така категорія вже є.");
                     return false;
@@ -219,9 +225,9 @@ namespace PersonalFinance
                     PrintCategories(catIds, catNames, catActive, catCount);
                     break;
                 case "2":
-                    string name = ReadText("Назва нової категорії: ");
+                    string name = ReadName("Назва нової категорії: ");
                     if (AddCategoryInternal(catIds, catNames, catActive, ref catCount, ref nextCatId, name))
-                        Console.WriteLine($"Категорію \"{name.Trim()}\" додано.");
+                        Console.WriteLine($"Категорію \"{name}\" додано.");
                     break;
                 case "3":
                     DeactivateCategory(catIds, catNames, catActive, catCount);
@@ -240,12 +246,12 @@ namespace PersonalFinance
                 return;
             }
 
-            Console.WriteLine($"{"Код",4} {"Назва",-20} {"Статус",-12}");
+            Console.WriteLine($"{Fit("Код", 4)} {Fit("Назва", 20)} {Fit("Статус", 12)}");
             Console.WriteLine(new string('-', 40));
             for (int i = 0; i < catCount; i++)
             {
                 string status = catActive[i] ? "активна" : "неактивна";
-                Console.WriteLine($"{catIds[i],4} {catNames[i],-20} {status,-12}");
+                Console.WriteLine($"{Fit(catIds[i].ToString(), 4)} {Fit(catNames[i], 20)} {Fit(status, 12)}");
             }
         }
 
@@ -364,7 +370,7 @@ namespace PersonalFinance
             string description = ReadText("Опис операції: ");
             double amount = ReadDouble("Сума, грн (0,01–100000): ", 0.01, MaxExpense);
             string type = ReadOperationType();
-            string account = ReadText("Рахунок: ");
+            string account = ReadName("Рахунок: ");
 
             ids[count] = nextId;
             dates[count] = date;
@@ -410,9 +416,9 @@ namespace PersonalFinance
             int[] catIds, string[] catNames, int catCount)
         {
             string categoryName = GetCategoryName(catIds, catNames, catCount, categoryIds[i]);
-            string description = TrimToLength(descriptions[i], 22);
-            string account = TrimToLength(accounts[i], 12);
-            Console.WriteLine($"{ids[i],4} {dates[i],-12:dd.MM.yyyy} {TrimToLength(categoryName,14),-14} {description,-22} {amounts[i],12:F2} {types[i],-9} {account,-12}");
+            string description = Fit(descriptions[i], 22);
+            string account = Fit(accounts[i], 12);
+            Console.WriteLine($"{ids[i],4} {dates[i],-12:dd.MM.yyyy} {Fit(categoryName, 14)} {description} {amounts[i],12:F2} {Fit(types[i], 9)} {account}");
         }
 
         static void PrintTableFooter(int count)
@@ -432,8 +438,9 @@ namespace PersonalFinance
             }
 
             Console.WriteLine("--- Пошук записів ---");
-            Console.WriteLine("1 — за частиною опису");
+            Console.WriteLine("1 — за частиною опису (без урахування регістру)");
             Console.WriteLine("2 — за діапазоном суми");
+            Console.WriteLine("3 — за всіма текстовими полями");
             Console.Write("Ваш вибір: ");
             string choice = (Console.ReadLine() ?? string.Empty).Trim();
             Console.WriteLine();
@@ -446,6 +453,9 @@ namespace PersonalFinance
                 case "2":
                     FindByAmountRange(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, catIds, catNames, catCount);
                     break;
+                case "3":
+                    FindAcrossFields(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, catIds, catNames, catCount);
+                    break;
                 default:
                     Console.WriteLine("Немає такого режиму пошуку.");
                     break;
@@ -456,13 +466,18 @@ namespace PersonalFinance
             double[] amounts, string[] types, string[] accounts, int count,
             int[] catIds, string[] catNames, int catCount)
         {
-            string query = ReadText("Фрагмент опису: ");
-            string queryLower = query.ToLower();
+            string query = ReadSearchQuery("Фрагмент опису: ");
+            if (query.Length == 0)
+            {
+                Console.WriteLine("Порожній запит — нічого шукати.");
+                return;
+            }
+
             int found = 0;
             for (int i = 0; i < count; i++)
             {
-                string description = descriptions[i] ?? string.Empty;
-                if (description.ToLower().Contains(queryLower))
+                string description = Normalize(descriptions[i]);
+                if (description.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     if (found == 0)
                         PrintTableHeader();
@@ -473,11 +488,88 @@ namespace PersonalFinance
 
             if (found == 0)
             {
-                Console.WriteLine($"Нічого не знайдено за запитом \"{query}\".");
+                Console.WriteLine($"За запитом «{query}» нічого не знайдено.");
                 return;
             }
 
             PrintTableFooter(found);
+        }
+
+        static void FindAcrossFields(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, int count,
+            int[] catIds, string[] catNames, int catCount)
+        {
+            Console.WriteLine("--- Пошук за всіма текстовими полями ---");
+            Console.WriteLine("1 — шукати будь-де в рядку");
+            Console.WriteLine("2 — шукати тільки з початку значення");
+            Console.Write("Режим: ");
+            string mode = (Console.ReadLine() ?? string.Empty).Trim();
+            Console.WriteLine();
+            if (mode != "1" && mode != "2")
+            {
+                Console.WriteLine("Немає такого режиму пошуку.");
+                return;
+            }
+            bool fromStart = mode == "2";
+
+            string query = ReadSearchQuery("Запит: ");
+            if (query.Length == 0)
+            {
+                Console.WriteLine("Порожній запит — нічого шукати.");
+                return;
+            }
+
+            Console.WriteLine(fromStart
+                ? $"Шукаємо «{query}» тільки з початку значення."
+                : $"Шукаємо «{query}» будь-де в рядку.");
+
+            int found = 0;
+            for (int i = 0; i < count; i++)
+            {
+                string categoryName = GetCategoryName(catIds, catNames, catCount, categoryIds[i]);
+                StringBuilder fields = new StringBuilder();
+
+                if (MatchesText(descriptions[i], query, fromStart))
+                    AppendField(fields, "опис");
+                if (MatchesText(types[i], query, fromStart))
+                    AppendField(fields, "тип");
+                if (MatchesText(accounts[i], query, fromStart))
+                    AppendField(fields, "рахунок");
+                if (MatchesText(categoryName, query, fromStart))
+                    AppendField(fields, "категорія");
+
+                if (fields.Length > 0)
+                {
+                    Console.WriteLine($"{ids[i],4} {dates[i],-12:dd.MM.yyyy} {Fit(descriptions[i], 22)} {amounts[i],12:F2}  [збіг: {fields}]");
+                    found++;
+                }
+            }
+
+            if (found == 0)
+            {
+                Console.WriteLine($"За запитом «{query}» не знайдено жодного запису.");
+                return;
+            }
+
+            Console.WriteLine(new string('-', 91));
+            Console.WriteLine($"Знайдено записів: {found}.");
+        }
+
+        static bool MatchesText(string value, string query, bool fromStart)
+        {
+            string text = Normalize(value);
+            if (text.Length == 0)
+                return false;
+            if (fromStart)
+                return text.StartsWith(query, StringComparison.OrdinalIgnoreCase);
+            return text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        static void AppendField(StringBuilder fields, string fieldName)
+        {
+            if (fields.Length > 0)
+                fields.Append(", ");
+            fields.Append(fieldName);
         }
 
         static void FindByAmountRange(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
@@ -547,7 +639,7 @@ namespace PersonalFinance
             string newDescription = ReadTextOptional($"Опис [{descriptions[index]}]: ", descriptions[index]);
             double newAmount = ReadDoubleOptional($"Сума, грн [{amounts[index]:F2}]: ", 0.01, MaxExpense, amounts[index]);
             string newType = ReadOperationTypeOptional($"Тип [{types[index]}] (1 — дохід, 2 — витрата): ", types[index]);
-            string newAccount = ReadTextOptional($"Рахунок [{accounts[index]}]: ", accounts[index]);
+            string newAccount = ReadNameOptional($"Рахунок [{accounts[index]}]: ", accounts[index]);
 
             dates[index] = newDate;
             categoryIds[index] = newCategoryId;
@@ -578,8 +670,8 @@ namespace PersonalFinance
             }
 
             Console.Write($"Видалити запис №{id} ({descriptions[index]}, {amounts[index]:F2} грн)? (так/ні): ");
-            string answer = (Console.ReadLine() ?? string.Empty).Trim().ToLower();
-            if (answer != "так")
+            string answer = (Console.ReadLine() ?? string.Empty).Trim();
+            if (!string.Equals(answer, "так", StringComparison.OrdinalIgnoreCase))
             {
                 Console.WriteLine("Скасовано.");
                 return;
@@ -718,7 +810,7 @@ namespace PersonalFinance
 
             for (int i = 0; i < catCount; i++)
             {
-                Console.Write($"{TrimToLength(catNames[i], 14),-14}");
+                Console.Write($"{Fit(catNames[i], 14)}");
                 double rowTotal = 0;
                 for (int j = 0; j < 12; j++)
                 {
@@ -786,15 +878,46 @@ namespace PersonalFinance
             nextId++;
         }
 
-        static string TrimToLength(string value, int maxLength)
+        static string Normalize(string input)
         {
-            if (string.IsNullOrEmpty(value))
+            if (input == null)
                 return string.Empty;
-            if (value.Length <= maxLength)
-                return value;
-            if (maxLength <= 3)
-                return value.Substring(0, maxLength);
-            return value.Substring(0, maxLength - 3) + "...";
+            string result = input.Trim();
+            while (result.Contains("  "))
+                result = result.Replace("  ", " ");
+            return result;
+        }
+
+        static string Fit(string value, int width)
+        {
+            if (width <= 0)
+                return string.Empty;
+            if (string.IsNullOrEmpty(value))
+                return new string(' ', width);
+            if (value.Length <= width)
+                return value.PadRight(width);
+            return value.Substring(0, width - 1) + "…";
+        }
+
+        static bool LooksLikeName(string value)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length < 2)
+                return false;
+
+            int letters = 0;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (char.IsLetter(c))
+                {
+                    letters++;
+                    continue;
+                }
+                if (c != ' ' && c != '-' && c != '\'' && c != '’')
+                    return false;
+            }
+
+            return letters >= 2;
         }
 
         static DateTime ReadDate(string prompt)
@@ -834,7 +957,7 @@ namespace PersonalFinance
             while (true)
             {
                 Console.Write(prompt);
-                string text = (Console.ReadLine() ?? string.Empty).Trim();
+                string text = Normalize(Console.ReadLine() ?? string.Empty);
                 if (text.Length > 0)
                     return text;
                 Console.WriteLine("Помилка: значення не може бути порожнім.");
@@ -844,10 +967,53 @@ namespace PersonalFinance
         static string ReadTextOptional(string prompt, string current)
         {
             Console.Write(prompt);
-            string text = (Console.ReadLine() ?? string.Empty).Trim();
+            string text = Normalize(Console.ReadLine() ?? string.Empty);
             if (text.Length == 0)
                 return current;
             return text;
+        }
+
+        static string ReadName(string prompt)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string text = Normalize(Console.ReadLine() ?? string.Empty);
+                if (text.Length == 0)
+                {
+                    Console.WriteLine("Помилка: значення не може бути порожнім.");
+                    continue;
+                }
+                if (!LooksLikeName(text))
+                {
+                    Console.WriteLine("Помилка: потрібно щонайменше дві літери; цифри та службові символи не дозволені.");
+                    continue;
+                }
+                return text;
+            }
+        }
+
+        static string ReadNameOptional(string prompt, string current)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string text = Normalize(Console.ReadLine() ?? string.Empty);
+                if (text.Length == 0)
+                    return current;
+                if (!LooksLikeName(text))
+                {
+                    Console.WriteLine("Помилка: потрібно щонайменше дві літери; цифри та службові символи не дозволені.");
+                    continue;
+                }
+                return text;
+            }
+        }
+
+        static string ReadSearchQuery(string prompt)
+        {
+            Console.Write(prompt);
+            return Normalize(Console.ReadLine() ?? string.Empty);
         }
 
         static string ReadOperationType()
