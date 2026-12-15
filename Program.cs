@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.IO;
 using System.Text;
 
 namespace PersonalFinance
@@ -14,6 +15,9 @@ namespace PersonalFinance
         const double MaxExpense = 100000;
         const double MaxStep = 1000;
         const int MaxTableRows = 50;
+        const string RecordsFile = "records.txt";
+        const string CategoriesFile = "categories.txt";
+        const string UsersFile = "users.txt";
 
         static void Main()
         {
@@ -44,7 +48,17 @@ namespace PersonalFinance
             bool[] userActive = new bool[UserCapacity];
             int userCount = 0;
             int nextUserId = 1;
-            EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+            bool hasUnsavedChanges = false;
+
+            PrintDataPaths();
+            Console.WriteLine();
+
+            LoadAll(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId,
+                catIds, catNames, catActive, ref catCount, ref nextCatId,
+                userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId,
+                ref hasUnsavedChanges);
+
+            EnsureDefaultAdmin(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId, ref hasUnsavedChanges);
 
             string[] months =
             {
@@ -76,7 +90,7 @@ namespace PersonalFinance
                                 ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId,
                                 catIds, catNames, catActive, ref catCount, ref nextCatId,
                                 userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId,
-                                months);
+                                months, ref hasUnsavedChanges);
                         }
                         else
                         {
@@ -84,10 +98,14 @@ namespace PersonalFinance
                         }
                         break;
                     case "2":
-                        RegisterUser(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+                        RegisterUser(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId, ref hasUnsavedChanges);
                         Pause();
                         break;
                     case "0":
+                        ConfirmSaveBeforeExit(ids, dates, categoryIds, descriptions, amounts, types, accounts, count,
+                            catIds, catNames, catActive, catCount,
+                            userIds, logins, passwordHashes, fullNames, roles, userActive, userCount,
+                            ref hasUnsavedChanges);
                         running = false;
                         break;
                     default:
@@ -120,14 +138,14 @@ namespace PersonalFinance
             double[] amounts, string[] types, string[] accounts, ref int count, ref int nextId,
             int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId,
             int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames, string[] roles, bool[] userActive, ref int userCount, ref int nextUserId,
-            string[] months)
+            string[] months, ref bool hasUnsavedChanges)
         {
             bool loggedIn = true;
             while (loggedIn)
             {
                 string role = roles[userIndex];
                 ShowMenu(count, catCount, role);
-                string choice = (ReadLineSafe()).Trim();
+                string choice = ReadLineSafe().Trim();
                 if (choice.Length == 0 && IsInputEnded())
                 {
                     loggedIn = false;
@@ -143,7 +161,7 @@ namespace PersonalFinance
                         break;
                     case "2":
                         AddOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts,
-                            ref count, ref nextId, Capacity, catIds, catNames, catActive, catCount, role);
+                            ref count, ref nextId, Capacity, catIds, catNames, catActive, catCount, role, ref hasUnsavedChanges);
                         Pause();
                         break;
                     case "3":
@@ -151,11 +169,11 @@ namespace PersonalFinance
                         Pause();
                         break;
                     case "4":
-                        EditOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, catIds, catNames, catActive, catCount, role);
+                        EditOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, count, catIds, catNames, catActive, catCount, role, ref hasUnsavedChanges);
                         Pause();
                         break;
                     case "5":
-                        DeleteOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, catIds, catNames, catCount, role);
+                        DeleteOperation(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, catIds, catNames, catCount, role, ref hasUnsavedChanges);
                         Pause();
                         break;
                     case "6":
@@ -163,7 +181,7 @@ namespace PersonalFinance
                         Pause();
                         break;
                     case "7":
-                        ManageCategories(catIds, catNames, catActive, ref catCount, ref nextCatId, role);
+                        ManageCategories(catIds, catNames, catActive, ref catCount, ref nextCatId, role, ref hasUnsavedChanges);
                         Pause();
                         break;
                     case "8":
@@ -171,7 +189,7 @@ namespace PersonalFinance
                         Pause();
                         break;
                     case "9":
-                        SeedDemoData(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId, role);
+                        SeedDemoData(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId, role, ref hasUnsavedChanges);
                         Pause();
                         break;
                     case "10":
@@ -187,7 +205,23 @@ namespace PersonalFinance
                         Pause();
                         break;
                     case "13":
-                        ChangePassword(passwordHashes, userIndex);
+                        ChangePassword(passwordHashes, userIndex, ref hasUnsavedChanges);
+                        Pause();
+                        break;
+                    case "14":
+                        if (!RequireAdmin(role)) { Pause(); break; }
+                        SaveAll(ids, dates, categoryIds, descriptions, amounts, types, accounts, count,
+                            catIds, catNames, catActive, catCount,
+                            userIds, logins, passwordHashes, fullNames, roles, userActive, userCount,
+                            ref hasUnsavedChanges);
+                        Pause();
+                        break;
+                    case "15":
+                        if (!RequireAdmin(role)) { Pause(); break; }
+                        LoadAll(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId,
+                            catIds, catNames, catActive, ref catCount, ref nextCatId,
+                            userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId,
+                            ref hasUnsavedChanges);
                         Pause();
                         break;
                     case "0":
@@ -224,6 +258,10 @@ namespace PersonalFinance
             Console.WriteLine("11 — довідка про тему");
             Console.WriteLine("12 — дослід кодів символів (ASCII/Unicode/UTF-8)");
             Console.WriteLine("13 — змінити пароль");
+            if (IsAdmin(role))
+                Console.WriteLine("14 — зберегти дані у файл");
+            if (IsAdmin(role))
+                Console.WriteLine("15 — завантажити дані з файлу");
             Console.WriteLine("0 — вийти з акаунта");
             Console.Write("Ваш вибір: ");
         }
@@ -282,7 +320,7 @@ namespace PersonalFinance
         }
 
         static void EnsureDefaultAdmin(int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
-            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId, ref bool hasUnsavedChanges)
         {
             if (userCount > 0)
                 return;
@@ -295,6 +333,7 @@ namespace PersonalFinance
             userActive[userCount] = true;
             userCount++;
             nextUserId++;
+            hasUnsavedChanges = true;
         }
 
         static int PasswordHash(string password)
@@ -344,7 +383,7 @@ namespace PersonalFinance
         }
 
         static void RegisterUser(int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
-            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId, ref bool hasUnsavedChanges)
         {
             Console.WriteLine("--- Реєстрація ---");
             if (userCount == UserCapacity)
@@ -385,6 +424,7 @@ namespace PersonalFinance
             userActive[userCount] = true;
             userCount++;
             nextUserId++;
+            hasUnsavedChanges = true;
 
             Console.WriteLine($"Користувача {login} створено з роллю «користувач».");
         }
@@ -410,7 +450,7 @@ namespace PersonalFinance
             return -1;
         }
 
-        static void ChangePassword(int[] passwordHashes, int userIndex)
+        static void ChangePassword(int[] passwordHashes, int userIndex, ref bool hasUnsavedChanges)
         {
             Console.WriteLine("--- Зміна пароля ---");
             string current = ReadPassword("Поточний пароль: ");
@@ -435,6 +475,7 @@ namespace PersonalFinance
             }
 
             passwordHashes[userIndex] = PasswordHash(newPassword);
+            hasUnsavedChanges = true;
             Console.WriteLine("Пароль змінено.");
         }
 
@@ -511,6 +552,259 @@ static string ReadLogin(string prompt)
             Console.WriteLine($"Байтів у UTF-8 (GetByteCount): {Encoding.UTF8.GetByteCount(text)}");
         }
 
+        static string PathTo(string name)
+        {
+            return Path.Combine(AppContext.BaseDirectory, name);
+        }
+
+        static void PrintDataPaths()
+        {
+            Console.WriteLine("Файли даних:");
+            Console.WriteLine("  " + PathTo(RecordsFile));
+            Console.WriteLine("  " + PathTo(CategoriesFile));
+            Console.WriteLine("  " + PathTo(UsersFile));
+        }
+
+        static void SaveCategories(int[] catIds, string[] catNames, bool[] catActive, int catCount)
+        {
+            string path = PathTo(CategoriesFile);
+            string[] lines = new string[catCount];
+            for (int i = 0; i < catCount; i++)
+            {
+                lines[i] = catIds[i].ToString() + ";"
+                    + catNames[i] + ";"
+                    + (catActive[i] ? "1" : "0");
+            }
+            File.WriteAllLines(path, lines, Encoding.UTF8);
+            Console.WriteLine($"Збережено категорій: {catCount}.");
+        }
+
+        static void LoadCategories(int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId)
+        {
+            string path = PathTo(CategoriesFile);
+            if (!File.Exists(path))
+            {
+                Console.WriteLine("Файл категорій не знайдено: " + path);
+                return;
+            }
+
+            string[] lines = File.ReadAllLines(path, Encoding.UTF8);
+            catCount = 0;
+            nextCatId = 1;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0) continue;
+                if (catCount == CatCapacity) break;
+
+                string[] parts = lines[i].Split(';');
+                if (parts.Length != 3) continue;
+
+                if (!int.TryParse(parts[0], out int id)) continue;
+                string name = Normalize(parts[1]);
+                if (name.Length == 0) continue;
+                bool active = parts[2].Trim() == "1";
+
+                catIds[catCount] = id;
+                catNames[catCount] = name;
+                catActive[catCount] = active;
+                if (id >= nextCatId) nextCatId = id + 1;
+                catCount++;
+            }
+            Console.WriteLine($"Завантажено категорій: {catCount}.");
+        }
+
+        static void SaveRecordsToFile(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, int count)
+        {
+            string path = PathTo(RecordsFile);
+            string[] lines = new string[count];
+            for (int i = 0; i < count; i++)
+            {
+                lines[i] = ids[i].ToString() + ";"
+                    + dates[i].ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) + ";"
+                    + categoryIds[i].ToString() + ";"
+                    + descriptions[i] + ";"
+                    + amounts[i].ToString(CultureInfo.InvariantCulture) + ";"
+                    + types[i] + ";"
+                    + accounts[i];
+            }
+            File.WriteAllLines(path, lines, Encoding.UTF8);
+            Console.WriteLine($"Збережено записів: {count}.");
+        }
+
+        static void LoadRecordsFromFile(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, ref int count, ref int nextId)
+        {
+            string path = PathTo(RecordsFile);
+            if (!File.Exists(path))
+            {
+                Console.WriteLine("Файл записів не знайдено: " + path);
+                return;
+            }
+
+            string[] lines = File.ReadAllLines(path, Encoding.UTF8);
+            count = 0;
+            nextId = 1;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0) continue;
+                if (count == Capacity) break;
+
+                string[] parts = lines[i].Split(';');
+                if (parts.Length != 7) continue;
+
+                if (!int.TryParse(parts[0], out int id)) continue;
+                if (!DateTime.TryParseExact(parts[1], "dd.MM.yyyy", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out DateTime date)) continue;
+                if (!int.TryParse(parts[2], out int categoryId)) continue;
+                string description = Normalize(parts[3]);
+                if (description.Length == 0) continue;
+                if (!double.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out double amount)) continue;
+                string type = Normalize(parts[5]);
+                string account = Normalize(parts[6]);
+                if (type.Length == 0 || account.Length == 0) continue;
+
+                ids[count] = id;
+                dates[count] = date;
+                categoryIds[count] = categoryId;
+                descriptions[count] = description;
+                amounts[count] = amount;
+                types[count] = type;
+                accounts[count] = account;
+                if (id >= nextId) nextId = id + 1;
+                count++;
+            }
+            Console.WriteLine($"Завантажено записів: {count}.");
+        }
+
+        static void SaveUsers(int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, int userCount)
+        {
+            string path = PathTo(UsersFile);
+            string[] lines = new string[userCount];
+            for (int i = 0; i < userCount; i++)
+            {
+                lines[i] = userIds[i].ToString() + ";"
+                    + logins[i] + ";"
+                    + passwordHashes[i].ToString() + ";"
+                    + fullNames[i] + ";"
+                    + roles[i] + ";"
+                    + (userActive[i] ? "1" : "0");
+            }
+            File.WriteAllLines(path, lines, Encoding.UTF8);
+            Console.WriteLine($"Збережено користувачів: {userCount}.");
+        }
+
+        static void LoadUsers(int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+        {
+            string path = PathTo(UsersFile);
+            if (!File.Exists(path))
+            {
+                Console.WriteLine("Файл користувачів не знайдено: " + path);
+                return;
+            }
+
+            string[] lines = File.ReadAllLines(path, Encoding.UTF8);
+            userCount = 0;
+            nextUserId = 1;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0) continue;
+                if (userCount == UserCapacity) break;
+
+                string[] parts = lines[i].Split(';');
+                if (parts.Length != 6) continue;
+
+                if (!int.TryParse(parts[0], out int id)) continue;
+                string login = Normalize(parts[1]);
+                if (!int.TryParse(parts[2], out int hash)) continue;
+                string fullName = Normalize(parts[3]);
+                string role = Normalize(parts[4]);
+                if (login.Length == 0 || fullName.Length == 0 || role.Length == 0) continue;
+                bool active = parts[5].Trim() == "1";
+
+                userIds[userCount] = id;
+                logins[userCount] = login;
+                passwordHashes[userCount] = hash;
+                fullNames[userCount] = fullName;
+                roles[userCount] = role;
+                userActive[userCount] = active;
+                if (id >= nextUserId) nextUserId = id + 1;
+                userCount++;
+            }
+            Console.WriteLine($"Завантажено користувачів: {userCount}.");
+        }
+
+        static void SaveAll(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, int count,
+            int[] catIds, string[] catNames, bool[] catActive, int catCount,
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, int userCount,
+            ref bool hasUnsavedChanges)
+        {
+            try
+            {
+                SaveCategories(catIds, catNames, catActive, catCount);
+                SaveRecordsToFile(ids, dates, categoryIds, descriptions, amounts, types, accounts, count);
+                SaveUsers(userIds, logins, passwordHashes, fullNames, roles, userActive, userCount);
+                hasUnsavedChanges = false;
+                Console.WriteLine("Усі дані збережено.");
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine("Не вдалося зберегти: " + e.Message);
+            }
+        }
+
+        static void LoadAll(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, ref int count, ref int nextId,
+            int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId,
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId,
+            ref bool hasUnsavedChanges)
+        {
+            try
+            {
+                LoadCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
+                LoadRecordsFromFile(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId);
+                LoadUsers(userIds, logins, passwordHashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+                hasUnsavedChanges = false;
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine("Не вдалося завантажити: " + e.Message);
+            }
+            catch (UnauthorizedAccessException e)
+            {
+                Console.WriteLine("Немає доступу до файлу: " + e.Message);
+            }
+        }
+
+        static bool ConfirmSaveBeforeExit(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, int count,
+            int[] catIds, string[] catNames, bool[] catActive, int catCount,
+            int[] userIds, string[] logins, int[] passwordHashes, string[] fullNames,
+            string[] roles, bool[] userActive, int userCount,
+            ref bool hasUnsavedChanges)
+        {
+            if (!hasUnsavedChanges)
+                return true;
+
+            Console.Write("Є незбережені зміни. Зберегти перед виходом? (так/ні): ");
+            string answer = Normalize(Console.ReadLine() ?? string.Empty);
+            if (string.Equals(answer, "так", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(answer, "yes", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase))
+            {
+                SaveAll(ids, dates, categoryIds, descriptions, amounts, types, accounts, count,
+                    catIds, catNames, catActive, catCount,
+                    userIds, logins, passwordHashes, fullNames, roles, userActive, userCount,
+                    ref hasUnsavedChanges);
+            }
+            return true;
+        }
+
         static void SeedCategories(int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId)
         {
             AddCategoryInternal(catIds, catNames, catActive, ref catCount, ref nextCatId, "Продукти");
@@ -561,7 +855,7 @@ static string ReadLogin(string prompt)
             return true;
         }
 
-        static void ManageCategories(int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId, string role)
+        static void ManageCategories(int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId, string role, ref bool hasUnsavedChanges)
         {
             if (!RequireAdmin(role))
                 return;
@@ -581,10 +875,13 @@ static string ReadLogin(string prompt)
                 case "2":
                     string name = ReadName("Назва нової категорії: ");
                     if (AddCategoryInternal(catIds, catNames, catActive, ref catCount, ref nextCatId, name))
-                        Console.WriteLine($"Категорію \"{name}\" додано.");
+                    {
+                        hasUnsavedChanges = true;
+                        Console.WriteLine("Категорію додано: " + name);
+                    }
                     break;
                 case "3":
-                    DeactivateCategory(catIds, catNames, catActive, catCount);
+                    DeactivateCategory(catIds, catNames, catActive, catCount, ref hasUnsavedChanges);
                     break;
                 default:
                     Console.WriteLine("Немає такого пункту.");
@@ -609,7 +906,7 @@ static string ReadLogin(string prompt)
             }
         }
 
-        static void DeactivateCategory(int[] catIds, string[] catNames, bool[] catActive, int catCount)
+        static void DeactivateCategory(int[] catIds, string[] catNames, bool[] catActive, int catCount, ref bool hasUnsavedChanges)
         {
             if (catCount == 0)
             {
@@ -704,7 +1001,8 @@ static string ReadLogin(string prompt)
         static void AddOperation(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
             double[] amounts, string[] types, string[] accounts,
             ref int count, ref int nextId, int capacity,
-            int[] catIds, string[] catNames, bool[] catActive, int catCount, string role)
+            int[] catIds, string[] catNames, bool[] catActive, int catCount, string role,
+            ref bool hasUnsavedChanges)
         {
             if (!RequireAdmin(role))
                 return;
@@ -968,7 +1266,8 @@ static string ReadLogin(string prompt)
 
         static void EditOperation(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
             double[] amounts, string[] types, string[] accounts, int count,
-            int[] catIds, string[] catNames, bool[] catActive, int catCount, string role)
+            int[] catIds, string[] catNames, bool[] catActive, int catCount, string role,
+            ref bool hasUnsavedChanges)
         {
             if (!RequireAdmin(role))
                 return;
@@ -1011,7 +1310,8 @@ static string ReadLogin(string prompt)
 
         static void DeleteOperation(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
             double[] amounts, string[] types, string[] accounts, ref int count,
-            int[] catIds, string[] catNames, int catCount, string role)
+            int[] catIds, string[] catNames, int catCount, string role,
+            ref bool hasUnsavedChanges)
         {
             if (!RequireAdmin(role))
                 return;
@@ -1198,7 +1498,8 @@ static string ReadLogin(string prompt)
         }
 
         static void SeedDemoData(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
-            double[] amounts, string[] types, string[] accounts, ref int count, ref int nextId, string role)
+            double[] amounts, string[] types, string[] accounts, ref int count, ref int nextId, string role,
+            ref bool hasUnsavedChanges)
         {
             if (!RequireAdmin(role))
                 return;
