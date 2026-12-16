@@ -18,6 +18,8 @@ namespace PersonalFinance
         const string RecordsFile = "records.txt";
         const string CategoriesFile = "categories.txt";
         const string UsersFile = "users.txt";
+        const string CsvSeparator = ";";
+        const string CsvFile = "records.csv";
 
         static void Main()
         {
@@ -224,6 +226,15 @@ namespace PersonalFinance
                             ref hasUnsavedChanges);
                         Pause();
                         break;
+                    case "16":
+                        ExportCsv(ids, dates, categoryIds, descriptions, amounts, types, accounts, count);
+                        Pause();
+                        break;
+                    case "17":
+                        if (!RequireAdmin(role)) { Pause(); break; }
+                        ImportCsv(ids, dates, categoryIds, descriptions, amounts, types, accounts, ref count, ref nextId, ref hasUnsavedChanges);
+                        Pause();
+                        break;
                     case "0":
                         loggedIn = false;
                         Console.WriteLine("Вихід з акаунта.");
@@ -262,6 +273,9 @@ namespace PersonalFinance
                 Console.WriteLine("14 — зберегти дані у файл");
             if (IsAdmin(role))
                 Console.WriteLine("15 — завантажити дані з файлу");
+            Console.WriteLine("16 — експорт записів у CSV");
+            if (IsAdmin(role))
+                Console.WriteLine("17 — імпорт записів з CSV");
             Console.WriteLine("0 — вийти з акаунта");
             Console.Write("Ваш вибір: ");
         }
@@ -792,7 +806,7 @@ static string ReadLogin(string prompt)
                 return true;
 
             Console.Write("Є незбережені зміни. Зберегти перед виходом? (так/ні): ");
-            string answer = Normalize(Console.ReadLine() ?? string.Empty);
+            string answer = Normalize(ReadLineSafe());
             if (string.Equals(answer, "так", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(answer, "yes", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase))
@@ -803,6 +817,321 @@ static string ReadLogin(string prompt)
                     ref hasUnsavedChanges);
             }
             return true;
+        }
+
+        static string EscapeCsv(string value)
+        {
+            if (value == null) return "";
+            bool needQuotes = value.Contains(CsvSeparator)
+                || value.Contains("\"")
+                || value.Contains("\n")
+                || value.Contains("\r");
+            if (!needQuotes) return value;
+            return "\"" + value.Replace("\"", "\"\"") + "\"";
+        }
+
+        static string[] SplitCsvLine(string line)
+        {
+            string[] result = new string[20];
+            int countParts = 0;
+            bool inQuotes = false;
+            string current = "";
+
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+                if (inQuotes)
+                {
+                    if (c == '"')
+                    {
+                        if (i + 1 < line.Length && line[i + 1] == '"')
+                        {
+                            current += '"';
+                            i++;
+                        }
+                        else
+                        {
+                            inQuotes = false;
+                        }
+                    }
+                    else
+                    {
+                        current += c;
+                    }
+                }
+                else
+                {
+                    if (c == '"')
+                    {
+                        inQuotes = true;
+                    }
+                    else if (c.ToString() == CsvSeparator)
+                    {
+                        if (countParts < result.Length)
+                        {
+                            result[countParts] = current;
+                            countParts++;
+                        }
+                        current = "";
+                    }
+                    else
+                    {
+                        current += c;
+                    }
+                }
+            }
+
+            if (countParts < result.Length)
+            {
+                result[countParts] = current;
+                countParts++;
+            }
+
+            string[] trimmed = new string[countParts];
+            for (int i = 0; i < countParts; i++)
+            {
+                trimmed[i] = result[i];
+            }
+            return trimmed;
+        }
+
+        static void ExportCsv(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, int count)
+        {
+            string path = PathTo(CsvFile);
+            string[] lines = new string[count + 1];
+            lines[0] = string.Join(CsvSeparator,
+                "Номер", "Дата", "КодКатегорії", "Опис", "Сума", "Тип", "Рахунок");
+
+            for (int i = 0; i < count; i++)
+            {
+                lines[i + 1] = string.Join(CsvSeparator,
+                    ids[i].ToString(),
+                    dates[i].ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
+                    categoryIds[i].ToString(),
+                    EscapeCsv(descriptions[i]),
+                    amounts[i].ToString("F2", CultureInfo.InvariantCulture),
+                    EscapeCsv(types[i]),
+                    EscapeCsv(accounts[i]));
+            }
+
+            try
+            {
+                File.WriteAllLines(path, lines, Encoding.UTF8);
+                Console.WriteLine($"Вивантажено записів: {count}.");
+                Console.WriteLine($"Файл: {path}");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Не вдалося записати CSV: немає прав на запис у цю папку.");
+            }
+            catch (DirectoryNotFoundException)
+            {
+                Console.WriteLine("Не вдалося записати CSV: папку для файлу не знайдено.");
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine($"Не вдалося записати CSV: {e.Message}");
+                Console.WriteLine("Можливо, файл відкритий в Excel або іншій програмі.");
+            }
+        }
+
+        static void ImportCsv(int[] ids, DateTime[] dates, int[] categoryIds, string[] descriptions,
+            double[] amounts, string[] types, string[] accounts, ref int count, ref int nextId,
+            ref bool hasUnsavedChanges)
+        {
+            string path = PathTo(CsvFile);
+            if (!File.Exists(path))
+            {
+                Console.WriteLine("Файл CSV не знайдено: " + path);
+                return;
+            }
+
+            Console.Write("Режим імпорту: 1 — додати до наявних, 2 — замінити всі записи: ");
+            string mode = ReadLineSafe().Trim();
+            if (mode != "1" && mode != "2")
+            {
+                Console.WriteLine("Скасовано: невідомий режим.");
+                return;
+            }
+
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (FileNotFoundException)
+            {
+                Console.WriteLine("Файл CSV не знайдено.");
+                return;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                Console.WriteLine("Папку з файлом CSV не знайдено.");
+                return;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Немає прав на читання цього файлу.");
+                return;
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine($"Не вдалося прочитати файл: {e.Message}");
+                Console.WriteLine("Можливо, файл відкритий в іншій програмі.");
+                return;
+            }
+
+            int targetCount = (mode == "2") ? 0 : count;
+            int targetNextId = nextId;
+            int readRows = 0;
+            int accepted = 0;
+            int rejected = 0;
+            int skippedByCapacity = 0;
+            string[] rejectReport = new string[200];
+            int rejectReportCount = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i];
+                if (line.Trim().Length == 0) continue;
+                readRows++;
+
+                string[] parts = SplitCsvLine(line);
+
+                if (i == 0 && parts.Length > 0 && !int.TryParse(parts[0].Trim(), out _))
+                {
+                    readRows--;
+                    continue;
+                }
+
+                int rowNumber = i + 1;
+                if (parts.Length != 7)
+                {
+                    rejected++;
+                    if (rejectReportCount < rejectReport.Length)
+                    {
+                        rejectReport[rejectReportCount] = $"  рядок {rowNumber}: полів {parts.Length} замість 7";
+                        rejectReportCount++;
+                    }
+                    continue;
+                }
+
+                if (!int.TryParse(parts[0].Trim(), out int id))
+                {
+                    rejected++;
+                    if (rejectReportCount < rejectReport.Length)
+                    {
+                        rejectReport[rejectReportCount] = $"  рядок {rowNumber}: «{parts[0]}» не є числом (Номер)";
+                        rejectReportCount++;
+                    }
+                    continue;
+                }
+                if (!DateTime.TryParseExact(parts[1].Trim(), "dd.MM.yyyy", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out DateTime date))
+                {
+                    rejected++;
+                    if (rejectReportCount < rejectReport.Length)
+                    {
+                        rejectReport[rejectReportCount] = $"  рядок {rowNumber}: дата «{parts[1]}» не розпізнана";
+                        rejectReportCount++;
+                    }
+                    continue;
+                }
+                if (!int.TryParse(parts[2].Trim(), out int categoryId))
+                {
+                    rejected++;
+                    if (rejectReportCount < rejectReport.Length)
+                    {
+                        rejectReport[rejectReportCount] = $"  рядок {rowNumber}: «{parts[2]}» не є числом (КодКатегорії)";
+                        rejectReportCount++;
+                    }
+                    continue;
+                }
+                string description = Normalize(parts[3]);
+                if (description.Length == 0)
+                {
+                    rejected++;
+                    if (rejectReportCount < rejectReport.Length)
+                    {
+                        rejectReport[rejectReportCount] = $"  рядок {rowNumber}: порожній опис";
+                        rejectReportCount++;
+                    }
+                    continue;
+                }
+                if (!double.TryParse(parts[4].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double amount))
+                {
+                    rejected++;
+                    if (rejectReportCount < rejectReport.Length)
+                    {
+                        rejectReport[rejectReportCount] = $"  рядок {rowNumber}: «{parts[4]}» не є числом (Сума)";
+                        rejectReportCount++;
+                    }
+                    continue;
+                }
+                string type = Normalize(parts[5]);
+                string account = Normalize(parts[6]);
+                if (type.Length == 0 || account.Length == 0)
+                {
+                    rejected++;
+                    if (rejectReportCount < rejectReport.Length)
+                    {
+                        rejectReport[rejectReportCount] = $"  рядок {rowNumber}: порожній тип або рахунок";
+                        rejectReportCount++;
+                    }
+                    continue;
+                }
+
+                if (targetCount >= Capacity)
+                {
+                    skippedByCapacity++;
+                    continue;
+                }
+
+                ids[targetCount] = id;
+                dates[targetCount] = date;
+                categoryIds[targetCount] = categoryId;
+                descriptions[targetCount] = description;
+                amounts[targetCount] = amount;
+                types[targetCount] = type;
+                accounts[targetCount] = account;
+                if (id >= targetNextId) targetNextId = id + 1;
+                targetCount++;
+                accepted++;
+            }
+
+            if (mode == "2" || accepted > 0)
+            {
+                if (mode == "2")
+                {
+                    count = targetCount;
+                    nextId = targetNextId;
+                }
+                else
+                {
+                    count = targetCount;
+                    nextId = targetNextId;
+                }
+                hasUnsavedChanges = true;
+            }
+
+            Console.WriteLine();
+            Console.WriteLine("Звіт про імпорт CSV:");
+            Console.WriteLine($"  Прочитано рядків даних: {readRows}");
+            Console.WriteLine($"  Прийнято: {accepted}");
+            Console.WriteLine($"  Відкинуто: {rejected}");
+            if (skippedByCapacity > 0)
+            {
+                Console.WriteLine($"  Не вмістилося у сховище: {skippedByCapacity} (ліміт {Capacity})");
+            }
+            for (int i = 0; i < rejectReportCount; i++)
+            {
+                Console.WriteLine(rejectReport[i]);
+            }
+            if (rejected == 0 && skippedByCapacity == 0)
+            {
+                Console.WriteLine("  Помилок не виявлено.");
+            }
         }
 
         static void SeedCategories(int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId)
